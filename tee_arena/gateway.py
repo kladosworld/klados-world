@@ -227,12 +227,18 @@ class Gateway:
 
         price = self.models[model_id]
         provider_name, model = model_id.split(":", 1)
+        from arena.mock_provider import MockProvider
+        # Capture the actual no-network adapter, not AI mode or caller metadata.
+        # Changing a mock gateway's registry must never authorize a live adapter.
+        mock_provider = self.providers.get(provider_name)
+        mock_call = type(mock_provider) is MockProvider
         reserved = cost_microusd(price, input_token_allowance(system, messages), max_output_tokens)
         reservation = None
         try:
             with self.reservation_context() if self.reservation_context is not None else nullcontext():
                 reservation = self.ledger.reserve(account, reserved, request_id, note=f"{role} {model_id}",
-                                                  **({"authorization":self._authorize_paid} if self.paid_authorizer is not None else {}))
+                                                  **({'mock':True} if mock_call else
+                                                     {"authorization":self._authorize_paid} if self.paid_authorizer is not None else {}))
         except ledger_module.CapExceeded:
             raise GatewayError("cap_exceeded") from None
         except ledger_module.DuplicateRequest:
@@ -251,7 +257,7 @@ class Gateway:
         request = Request(model=model, system=system, messages=messages,
                           max_output_tokens=max_output_tokens, timeout_seconds=self.timeout_seconds)
         try:
-            provider = self._provider(provider_name)
+            provider = mock_provider if mock_call else self._provider(provider_name)
         except GatewayError as error:
             self._release(reservation, note=f"not sent: {error.category}")
             raise

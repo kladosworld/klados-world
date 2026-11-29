@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from tee_arena import gateway, ledger, paid_control
 
@@ -159,3 +160,55 @@ class ReservationGateTests(unittest.TestCase):
         reserved['lease']='invalid'
         with self.assertRaises(ledger.LedgerError):
             ledger.validate(document)
+
+    def test_mock_marker_tracks_captured_adapter_not_mode_or_registry(self):
+        import json
+        from arena import worker
+        from arena.mock_provider import MockProvider
+        client = worker.build_gateway(self.book, environ={'KLADOS_AI_MODE':'mock'})
+        client.stop_file = None
+        denied = lambda **kwargs: paid_control.Decision(False, 'lease_missing')
+        client.paid_authorizer = denied
+        def call(key):
+            return client.call(account='society-agents',role='agent',model_id=worker.AGENT_MODEL,
+                system='Synthetic',messages=[{'role':'user','content':'Synthetic observer fixture'}],
+                max_output_tokens=10,request_id=key)
+        self.assertEqual(call('mock:one').charged_microusd, 0)
+        document = json.loads(self.book.path.read_text())
+        event = next(e for e in document['events'] if e['kind']=='reserve')
+        self.assertIs(event['mock'], True)
+        self.assertNotIn('lease', event)
+        ledger.validate(document)
+        before = self.book.path.read_bytes()
+        class NotTheMock(MockProvider):
+            def complete(self, request):
+                raise AssertionError('Must never reach an untrusted adapter')
+        # Even a subclass is not evidence of the built-in no-network adapter.
+        for provider in (self.client.providers['openai'], NotTheMock(), None):
+            client.providers = {} if provider is None else {'openrouter':provider}
+            with self.subTest(provider=type(provider).__name__), patch.dict(os.environ,KLADOS_AI_MODE='mock'):
+                with self.assertRaises(gateway.GatewayError) as caught:
+                    call('mock:tampered')
+                self.assertEqual(caught.exception.reason, 'lease_missing')
+                self.assertEqual(self.book.path.read_bytes(), before)
+        self.assertEqual(self.calls, [])
+        for marker in (False, 1, 'true', None):
+            event['mock'] = marker
+            with self.subTest(marker=marker), self.assertRaises(ledger.LedgerError):
+                ledger.validate(document)
+        event['mock'] = True
+        event['lease'] = 'a'*32
+        with self.assertRaises(ledger.LedgerError):
+            ledger.validate(document)
+        event.pop('mock')
+        event.pop('lease')
+        ledger.validate(document)  # Historical unmarked reservations remain valid.
+
+    def test_ledger_refuses_mock_with_paid_authorization(self):
+        before = self.book.path.read_bytes()
+        for marker in ('true', 1, None):
+            with self.subTest(marker=marker), self.assertRaises(ledger.LedgerError):
+                self.book.reserve('society-agents', 1, 'bad:mock', mock=marker)
+        with self.assertRaises(ledger.LedgerError):
+            self.book.reserve('society-agents', 1, 'mixed:mock', mock=True, authorization=lambda: 'a'*32)
+        self.assertEqual(self.book.path.read_bytes(),before)

@@ -9,10 +9,15 @@ and needs no financial lease. All existing caps and reservation identities remai
 
 Lease bytes: ASCII, at most 512 bytes, unique required keys `contract=1`, `lease_id` (32 lowercase hex),
 `verified_at`, `valid_until`, `history_n`. Timestamps use UTC `YYYY-MM-DDTHH:MM:SSZ`;
-verification cannot be in the future and validity is at most 20 minutes. At authorization, remaining validity must cover provider timeout plus 60 seconds. Future-issued leases are conservatively deferred until their verified time, pending reconciliation of clock tolerance with guard auditing. Unknown keys are ignored. Missing, unreadable, malformed,
+verification cannot be in the future and validity is at most 20 minutes. At authorization, remaining validity must cover provider timeout plus 60 seconds. Future-issued leases are refused without clock tolerance. Unknown keys are ignored. Missing, unreadable, malformed,
 nonregular, symlinked, wrong-owner or writable-by-others evidence never authorizes.
 The deployed control directory and lease are root-owned. No environment switch can
-make a live-built Gateway use mock authorization. Mock reservations have no paid lease; guard contract-mode treatment of mock reservations remains a coordination gate.
+make a live-built Gateway use mock authorization. Reservations for the captured built-in
+no-network MockProvider record `"mock": true` and no paid lease. Subclasses, registry
+replacement and AI-mode changes cannot obtain this exemption. A mock-built Gateway
+retains the live authorizer for any replacement adapter. Historical events without
+either marker remain valid history; new live reservations record the issued lease.
+The guard's lease writer and behavioural audit still require separate integration.
 
 Financial refusals/accounting unavailability produce founder financial rest and
 private deferred moderation. They do not call `set_paused`. Provider/credential

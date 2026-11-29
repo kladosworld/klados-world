@@ -570,7 +570,7 @@ def build_gateway(ledger, models_path=MODELS_PATH, environ=os.environ, role="age
         from arena.mock_provider import MockProvider
         return gateway_module.Gateway(ledger=ledger, models=models,
                                       providers={"openrouter": MockProvider()},
-                                      paid_authorizer=lambda **kwargs: paid_control.authorize(mock=True, **kwargs))
+                                      paid_authorizer=paid_control.authorize)
     if mode != "live":
         raise ValueError("KLADOS_AI_MODE must be explicitly set to mock or live")
     own = f"OPENROUTER_API_KEY_{role.upper()}"

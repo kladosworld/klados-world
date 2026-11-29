@@ -179,6 +179,8 @@ def validate(document):
             _timestamp(event.get("at"))
             if 'lease' in event and (not isinstance(event['lease'],str) or not re.fullmatch(r'[0-9a-f]{32}',event['lease'])):
                 raise LedgerError('Invalid recorded financial lease.')
+            if 'mock' in event and (event['mock'] is not True or 'lease' in event):
+                raise LedgerError('Invalid recorded mock evidence.')
             reservations[event["reservation"]] = "open"
             requests.add(event["request_id"])
         else:
@@ -230,9 +232,11 @@ class Ledger:
 
         self._append(build)
 
-    def reserve(self, account, microusd, request_id, *, note="", authorization=None):
+    def reserve(self, account, microusd, request_id, *, note="", authorization=None, mock=False):
         """Reserve ``microusd`` for one request. Returns the reservation id."""
         _amount(microusd)
+        if type(mock) is not bool or (mock and authorization is not None):
+            raise LedgerError('Invalid mock authorization combination.')
         if not isinstance(request_id, str) or not REQUEST.fullmatch(request_id):
             raise LedgerError("Invalid request id.")
 
@@ -263,7 +267,8 @@ class Ledger:
                 raise LedgerError('Invalid financial authorization evidence.')
             return {"kind": "reserve", "account": account, "microusd": microusd, "request_id": request_id,
                     "reservation": "reservation:" + uuid4().hex, "note": str(note)[:500],
-                    **({'lease':lease} if lease is not None else {})}
+                    **({'lease':lease} if lease is not None else {}),
+                    **({'mock':True} if mock else {})}
 
         return self._append(build)["reservation"]
 
