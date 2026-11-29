@@ -81,7 +81,7 @@ class FounderDecisionGuidanceTests(unittest.TestCase):
             reflection, _ = prompts.reflection(context)
             self.assertIn('you may voluntarily share information about yourself',reflection)
             self.assertNotIn('Keep the resulting memory and strategy private',reflection)
-            self.assertIn('propose social rules or organizations through posts and replies',baseline)
+            self.assertIn('Use the available institutional action formats',baseline)
             self.assertTrue(baseline.startswith(constitution.TEXT))
 
 

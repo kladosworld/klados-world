@@ -343,6 +343,8 @@ def action(conn, rules, identifier, body, now):
         raise HTTPException(400, "Invalid request id")
     batch = 'actions' in parsed
     try:
+        if 'goals' in parsed or 'goal_update' in parsed:
+            raise decisions.DecisionError('schema')  # Founder-private envelope only.
         decision = decisions.parse_batch(json.dumps(parsed), 9) if batch else decisions.parse_turn(json.dumps(parsed))
     except decisions.DecisionError:
         raise HTTPException(400, "Invalid action") from None

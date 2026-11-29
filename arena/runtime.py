@@ -16,7 +16,7 @@ def main(argv=None):
     parser.add_argument('command', choices=['bootstrap', 'demo', 'status', 'audit', 'pause',
                                           'resume', 'emergency', 'clear-stop', 'worker-health',
                                           'review', 'show', 'decide', 'invite', 'agent',
-                                          'refresh-founders-v2', 'budget', 'cap', 'era', 'limits', 'founders'])
+                                          'refresh-founders-v2', 'refresh-founders-v3', 'budget', 'cap', 'era', 'limits', 'founders'])
     parser.add_argument('operation', nargs='?', choices=['status', 'create', 'list', 'revoke', 'suspend', 'show', 'set', 'raise', 'lower', 'open', 'profiles', 'approve-profile', 'reject-profile', 'start', 'history', 'revert', 'administrative-state', 'verify-owner', 'retire'])
     for name in ('post', 'reply', 'like', 'max-actions', 'expected-version', 'version'):
         parser.add_argument('--' + name, type=int)
@@ -161,10 +161,11 @@ def main(argv=None):
                         raise ValueError('Invalid operator action')
                 else:
                     raise ValueError('Invalid operator action')
-            elif args.command == 'refresh-founders-v2':
+            elif args.command in ('refresh-founders-v2','refresh-founders-v3'):
                 if args.operation is not None or args.identifier is not None:
                     raise ValueError('refresh-founders-v2 takes no operation or identity argument')
-                result = society.refresh_founders_v2(conn, rules, now, apply=args.yes)
+                refresh = society.refresh_founders_v3 if args.command.endswith('v3') else society.refresh_founders_v2
+                result = refresh(conn, rules, now, apply=args.yes)
             elif args.command == 'era':
                 from arena import eras
                 if args.operation != 'start':

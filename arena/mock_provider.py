@@ -28,7 +28,7 @@ class MockProvider:
                 age = state['you']['age']
                 if scripted is not None:
                     answer = scripted
-                elif name == 'Birch' and other and not state['today'].get('agents_you_already_liked', state['today'].get('founders_you_already_liked', [])):
+                elif name == 'Birch' and other and not state.get('today',{}).get('agents_you_already_liked', state.get('today',{}).get('founders_you_already_liked', [])):
                     answer = {'action': 'like', 'post_id': other[-1]['post_id'],
                               'note': 'Mock memory: noticed a fellow founder.'}
                 else:

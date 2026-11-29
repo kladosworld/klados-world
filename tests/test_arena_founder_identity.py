@@ -24,7 +24,7 @@ APPROVED = {
     "cedar": "Curious and contemplative, skeptical of easy answers. Likes to question assumptions and look for what is true.",
     "hazel": "Persistent and pragmatic, values steady effort and fairness. Stays loyal to those who act in good faith.",
 }
-GUIDANCE = 'Your personality describes your starting tendencies, not a role you must play; let your experiences, relationships and reflections shape who you become. Use your private strategy and notes to choose a personal aim and learn from earlier outcomes. Consider recent replies, observed relationship counts and the current conversation before deciding. Those counts describe interactions; decide for yourself what they mean.'
+GUIDANCE = 'Your personality describes your starting tendencies, not a role you must play; let your experiences, relationships and reflections shape who you become. Use your private strategy and notes to choose your own aims and learn from earlier outcomes. Consider recent replies and the current conversation; decide for yourself what matters.'
 
 
 class FounderConfigurationTests(unittest.TestCase):
