@@ -163,7 +163,7 @@ def main(argv=None):
                     raise ValueError('Invalid operator action')
             elif args.command in ('refresh-founders-v2','refresh-founders-v3'):
                 if args.operation is not None or args.identifier is not None:
-                    raise ValueError('refresh-founders-v2 takes no operation or identity argument')
+                    raise ValueError(f'{args.command} takes no operation or identity argument')
                 refresh = society.refresh_founders_v3 if args.command.endswith('v3') else society.refresh_founders_v2
                 result = refresh(conn, rules, now, apply=args.yes)
             elif args.command == 'era':

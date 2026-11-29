@@ -44,6 +44,24 @@ class BehaviorTests(InviteCase):
         self.assertEqual(self.conn.execute('SELECT count(*) AS n FROM society_posts').fetchone()['n'],0)
         self.assertEqual(original,list(self.conn.execute('SELECT * FROM society_agents ORDER BY id')))
 
+    def test_note_counts_report_only_the_bounded_scan(self):
+        for _ in range(105):
+            self.conn.execute("INSERT INTO society_notes(agent_id,tick,text,created_at) VALUES ('alder',0,'Same observation',%s)",(self.now,))
+        view=founder_memory.notes_view(self.conn,'alder')
+        self.assertEqual(view['notes_total'],105)
+        self.assertFalse(view['counts_complete'])
+        self.assertEqual(view['notes'][0]['occurrences_in_window'],100)
+
+    def test_empty_additive_goal_migration_preserves_existing_rows(self):
+        from arena import db
+        self.conn.execute("INSERT INTO society_notes(agent_id,tick,text,created_at) VALUES ('alder',0,'History remains',%s)",(self.now,))
+        before=list(self.conn.execute('SELECT * FROM society_notes'))
+        self.conn.execute('DROP TABLE society_goal_events')
+        self.conn.execute("DELETE FROM arena_migrations WHERE name='0031_private_goal_events.sql'")
+        db.migrate(self.conn);db.migrate(self.conn)
+        self.assertEqual(self.conn.execute('SELECT count(*) AS n FROM society_goal_events').fetchone()['n'],0)
+        self.assertEqual(before,list(self.conn.execute('SELECT * FROM society_notes')))
+
     def test_threads_time_and_visibility_are_bounded_and_factual(self):
         from tests.arena_support import attest_public_fixture
         self.tick()
@@ -97,7 +115,14 @@ class BehaviorTests(InviteCase):
 
     def test_v3_adoption_is_explicit_cas_audited_and_preserves_memories(self):
         from arena import founder_status
-        before=list(self.conn.execute('SELECT * FROM society_notes'))
+        self.conn.execute("INSERT INTO society_notes(agent_id,tick,text,created_at) VALUES ('alder',0,'PRESERVED_PRIVATE_NOTE',%s)",(self.now,))
+        self.conn.execute("INSERT INTO society_strategies(agent_id,version,text,tick,created_at) VALUES ('alder',1,'PRESERVED_PRIVATE_STRATEGY',0,%s)",(self.now,))
+        post=self.conn.execute("INSERT INTO society_posts(author_id,tick,text,status,created_at) VALUES ('alder',0,'Historical contribution','published',%s) RETURNING id",(self.now,)).fetchone()['id']
+        self.conn.execute("INSERT INTO society_likes(from_kind,from_id,post_id,target_id,tick,day,paid,created_at) VALUES ('agent','birch',%s,'alder',0,0,false,%s)",(post,self.now))
+        tables=('society_notes','society_strategies','society_posts','society_likes')
+        from psycopg import sql
+        before={t:list(self.conn.execute(sql.SQL('SELECT to_jsonb(t) AS row FROM {} t ORDER BY to_jsonb(t)::text').format(sql.Identifier(t)))) for t in tables}
+        tick=society.clock(self.conn)['tick']
         self.conn.execute("UPDATE society_agents SET public_description='CUSTOM' WHERE id='birch'")
         founder_status.change(self.conn,self.now,target_state='retired',identifier='hazel',reference='Synthetic test',approved_by='test',apply=True)
         preview=society.refresh_founders_v3(self.conn,rules.load(),self.now)
@@ -106,7 +131,8 @@ class BehaviorTests(InviteCase):
         adopted=society.refresh_founders_v3(self.conn,rules.load(),self.now,apply=True)
         self.assertEqual(set(adopted['updated']),{'alder','cedar'})
         self.assertEqual(society.refresh_founders_v3(self.conn,rules.load(),self.now,apply=True)['updated'],[])
-        self.assertEqual(before,list(self.conn.execute('SELECT * FROM society_notes')))
+        self.assertEqual(before,{t:list(self.conn.execute(sql.SQL('SELECT to_jsonb(t) AS row FROM {} t ORDER BY to_jsonb(t)::text').format(sql.Identifier(t)))) for t in tables})
+        self.assertEqual(society.clock(self.conn)['tick'],tick)
         events=list(self.conn.execute("SELECT data FROM society_events WHERE kind='founder_identity_updated'"))
         self.assertEqual(len(events),2)
         self.assertTrue(all(e['data']['from_version']=='founders-v2' and e['data']['previous_description'] for e in events))

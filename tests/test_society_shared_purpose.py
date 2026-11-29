@@ -117,7 +117,8 @@ class ConfigurationTests(unittest.TestCase):
         selected = SYNTHETIC
         system, _ = prompts.turn({"institutions": {}}, purpose=selected)
         self.assertTrue(system.startswith(selected.prefix()))
-        self.assertNotIn(prompts.INSTITUTION_FORMAT.strip(), system)
+        self.assertIn(prompts.INSTITUTION_FORMAT.strip(), system)
+        self.assertEqual(system, selected.prefix()+prompts.turn({"institutions": {}})[0])
         for action in ("vote", "transact", "create_organization", "change_rules", "change_infrastructure"):
             with self.subTest(action=action), self.assertRaises(decisions.DecisionError) as caught:
                 decisions.parse_turn(json.dumps({"action": action}))

@@ -52,7 +52,7 @@ class EraTests(InviteCase):
         context=society_life.turn_context(self.conn,V2,'alder')
         self.assertNotIn('CANARY',str(context))
         self.assertEqual(context['public_square'],[])
-        self.assertTrue(all(not any(v for k,v in r.items() if k!='name') for r in context['relationships']))
+        self.assertTrue(all(not any(v for k,v in r.items() if k not in ('name','id')) for r in context['relationships']))
         self.assertEqual(society_public.public_posts(self.conn,tick),[])
         reflection=society_life.reflection_context(self.conn,V2,'alder',0)
         self.assertNotIn('CANARY',str(reflection))

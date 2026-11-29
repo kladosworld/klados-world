@@ -48,7 +48,7 @@ class FounderDecisionContextTests(WorldFeedCase):
         context = society_life.turn_context(self.conn,RULES,'alder')
         peers = {row['name']:row for row in context['relationships']}
         self.assertEqual(peers['Birch']['replies_from'],1)
-        self.assertNotIn('liked_by',peers['Cedar'])
+        self.assertEqual(peers['Cedar']['liked_by'],1)  # Historical rules-v1 fixture.
         self.assertNotIn('OTHER_PRIVATE_CANARY',json.dumps(context))
         system,messages = prompts.turn(context)
         self.assertIn('OWN_NOTE_CANARY',messages[0]['content'])
