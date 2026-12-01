@@ -24,7 +24,7 @@ class MockProvider:
             else:
                 scripted = next(self._institution_actions, None)
                 posts = state['public_square']
-                other = [post for post in posts if post['author'] != name]
+                other = [post for post in posts if post['author'] != name and post.get('can_like', True)]
                 age = state['you']['age']
                 if scripted is not None:
                     answer = scripted

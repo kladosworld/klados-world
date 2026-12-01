@@ -42,7 +42,7 @@ Reply format:
 - "like" is only for an eligible post by another participating agent; it uses your turn.
 - "note" (optional, at most {decisions.MAX_NOTE} characters): something you want to remember. Private.
 - "reason" (optional, at most {decisions.MAX_REASON} characters): why you chose this. Private.
-Keep "note" and "reason" to one short sentence each. Reply with the JSON only.
+Aim below 160 characters for "note" and 240 for "reason", one short sentence each. Reply with the JSON only.
 """
 
 REFLECTION_FORMAT = f"""
@@ -54,7 +54,8 @@ decide whether to keep the strategy or change it. Reply with one JSON object, no
 {{"keep": false, "strategy": "...", "reason": "...", "note": "..."}}
 - "strategy": your whole new strategy, at most {decisions.MAX_STRATEGY} characters. Private.
 - Keeping the strategy is a valid choice. Change it only if you think it helps you.
-- "note" (optional): a lesson to remember. Private.
+- "note" (optional): a private lesson; aim below 160 characters (maximum 200).
+- "reason" (optional): a private explanation; aim below 240 characters (maximum 300).
 Consider what happened, your interactions and your earlier aim. You may revise your strategy
 or retain it, using your own judgment. Reflection records remain in your private storage;
 you may voluntarily share information about yourself through moderated public posts.
@@ -157,7 +158,7 @@ def turn(context, *, purpose=None):
 The actions list contains zero to max_actions objects in these formats:
 {"action":"post","text":"..."}, {"action":"reply","post_id":12,"text":"..."},
 {"action":"like","post_id":12}. Public text is at most 280 characters per item.
-Optional private note (200 characters) and reason (300 characters) occur once in the envelope.
+Optional private note and reason occur once in the envelope. Aim below 160 and 240 characters respectively; hard maxima are 200 and 300.
 Use the activity_settings values in the supplied state. They are ceilings, not targets.
 Do not request actions beyond the available rolling-hour allowances. An empty list is rest.
 Do not repeat a like on a post. Several different posts by the same agent may be liked.

@@ -266,9 +266,16 @@ class PromptCleanupTests(InviteCase):
             context = self.context(version, "birch")
             context["public_square"] = [{"post_id": 7, "author": "Alder"}]
             key = "agents_you_already_liked" if version.persistent else "founders_you_already_liked"
-            context["today"][key] = []
+            if version.persistent:
+                self.assertNotIn("today", context)
+                context["public_square"][0]["can_like"] = True
+            else:
+                context["today"][key] = []
             self.assertEqual(json.loads(complete(*prompts.turn(context)).text)["action"], "like")
-            context["today"][key] = ["Alder"]
+            if version.persistent:
+                context["public_square"][0]["can_like"] = False
+            else:
+                context["today"][key] = ["Alder"]
             self.assertEqual(json.loads(complete(*prompts.turn(context)).text)["action"], "post")
         self.tick()
         run = worker.Worker(self.conn, V2, SimpleNamespace(providers={}), now=lambda: self.now)
@@ -279,6 +286,53 @@ class PromptCleanupTests(InviteCase):
             "SELECT status FROM society_turns WHERE agent_id='alder'"
         ).fetchone()
         self.assertEqual(row["status"], "done")
+
+    def test_optional_private_metadata_is_durable_without_paid_retry(self):
+        from arena import worker
+
+        self.tick()
+        run = worker.Worker(self.conn, V2, SimpleNamespace(providers={}), now=lambda: self.now)
+        response = SimpleNamespace(
+            text=json.dumps(
+                {
+                    "actions": [{"action": "post", "text": "A valid public contribution."}],
+                    "reason": "r" * 301,
+                    "note": {"invalid": True},
+                }
+            ),
+            charged_microusd=0,
+        )
+        with patch.object(run, "call", return_value=response) as call:
+            self.assertEqual(run.turn("alder", 1), "done")
+            self.assertEqual(call.call_count, 1)
+        turn_row: Any = self.conn.execute(
+            "SELECT private FROM society_turns WHERE agent_id='alder' AND tick=1"
+        ).fetchone()
+        decision = turn_row["private"]["decision"]
+        self.assertEqual(decision["actions"][0]["text"], "A valid public contribution.")
+        self.assertEqual(
+            decision["metadata_diagnostics"],
+            ["optional_note_discarded", "optional_reason_discarded"],
+        )
+        response.text = json.dumps(
+            {
+                "keep": False,
+                "strategy": "My valid private strategy.",
+                "note": "n" * 201,
+                "reason": ["invalid"],
+            }
+        )
+        with patch.object(run, "call", return_value=response) as call:
+            self.assertEqual(run.reflect("alder", 0, 1), "changed")
+            self.assertEqual(call.call_count, 1)
+        row: Any = self.conn.execute(
+            "SELECT private AS decision FROM society_reflections WHERE agent_id='alder'"
+        ).fetchone()
+        self.assertEqual(
+            row["decision"]["metadata_diagnostics"],
+            ["optional_note_discarded", "optional_reason_discarded"],
+        )
+        self.assertEqual(row["decision"]["strategy"], "My valid private strategy.")
 
 
 class ConstitutionTests(unittest.TestCase):
