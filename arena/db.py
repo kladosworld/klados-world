@@ -46,15 +46,34 @@ def _admission():
 class AdmittedConnection(psycopg.Connection):
     """A permit follows the physical connection, including exceptional context exit."""
 
-    _permit = None
+    def __init__(self, *args, **kwargs):
+        self._permit = None
+        self._permit_lock = threading.Lock()
+        super().__init__(*args, **kwargs)
+
+    def __enter__(self):
+        try:
+            return super().__enter__()
+        except BaseException:
+            self.close()
+            raise
+
+    def __exit__(self, *args):
+        try:
+            return super().__exit__(*args)
+        finally:
+            # psycopg skips close when already broken, or when commit fails.
+            # Admission belongs to this context even on those early exits.
+            self.close()
 
     def close(self):
-        try:
-            super().close()
-        finally:
-            permit, self._permit = self._permit, None
-            if permit is not None:
-                permit.release()
+        with self._permit_lock:
+            try:
+                super().close()
+            finally:
+                permit, self._permit = self._permit, None
+                if permit is not None:
+                    permit.release()
 
 
 def connect(dsn):
@@ -73,6 +92,18 @@ def connect(dsn):
         permit.release()
         raise
     conn._permit = permit
+    return conn
+
+
+def connect_web(dsn):
+    """Bound active web SQL as well as socket admission; migration callers unchanged."""
+    conn = connect(dsn)
+    try:
+        conn.execute("SET statement_timeout='5s'; SET lock_timeout='2s'; SET idle_in_transaction_session_timeout='15s'")
+        conn.commit()
+    except BaseException:
+        conn.close()
+        raise
     return conn
 
 

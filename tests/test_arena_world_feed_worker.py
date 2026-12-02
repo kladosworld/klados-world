@@ -16,6 +16,7 @@ class WorldFeedWorkerTests(WorldFeedCase):
         self,
     ):
         from arena import worker
+        from tee_arena.paid_control import Decision
         from tests.test_arena_society_life import ScriptedProvider
 
         registered = self.register().json()
@@ -46,6 +47,9 @@ class WorldFeedWorkerTests(WorldFeedCase):
             )
             gateway.providers = {"openrouter": scripted}
             gateway.stop_file = None
+            gateway.paid_authorizer = lambda **kwargs: Decision(
+                True, lease_id="0123456789abcdef0123456789abcdef"
+            )  # Synthetic provenance test, never consult host financial controls.
             run = worker.Worker(
                 self.conn,
                 RULES,
