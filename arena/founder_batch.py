@@ -61,6 +61,10 @@ def execute(conn, rules, agent_id, tick, now):
     if note:
         conn.execute('INSERT INTO society_notes (agent_id,tick,text,created_at) VALUES (%s,%s,%s,%s)',
                      (agent_id, tick, note, now))
+    from arena import founder_memory
+    goal_error = founder_memory.apply(conn,agent_id,private['decision'],tick,now,f'turn:{tick}')
+    if goal_error:
+        private['goal_error'] = goal_error
     private.update(phase='done', outcomes=outcomes)
     conn.execute('''UPDATE society_turns SET status='done', action=%s, private=%s
         WHERE agent_id=%s AND tick=%s''',

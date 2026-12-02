@@ -11,8 +11,8 @@ class AdditionalPurposeTests(unittest.TestCase):
         self.assertEqual(purpose.LAUNCH_VERSION, 'building-a-society-v2')
         self.assertEqual(purpose.LAUNCH_LAYER_SHA256, '4eab13cdf160e3d451c1cfbf1017a44681e127ef6401f8e5f76f6efe38ffd3bd')
         self.assertEqual(purpose.APPROVED_LAYER_SHA256, 'e7d80cd0b482f19422d3c20ca0b96691fb6d322b7d17001aa7691c569135548f')
-        self.assertEqual(constitution.VERSION, 6)
-        self.assertEqual(constitution.fingerprint(), 'c3c6984c305f31320cf49b50d928b49c277a6aa55b47820c900258614034ad4e')
+        self.assertEqual(constitution.VERSION, 7)
+        self.assertEqual(constitution.fingerprint(), '50a74373dd24fe2a08607364dbb791d1765bee9dd6d5d5327026a9ea27101d69')
         self.assertEqual(purpose.APPROVED_PURPOSES[purpose.EVOLUTION_VERSION],
                          (purpose.EVOLUTION_TEXT_SHA256,purpose.EVOLUTION_LAYER_SHA256))
 

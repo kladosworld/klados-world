@@ -215,6 +215,18 @@ def sync_descriptions(conn, now, descriptions=None):
 
 
 def refresh_founders_v2(conn, rules, now, *, apply=False):
+    from tee_arena.society import prompts
+    return _refresh_founders(conn,rules,now,apply=apply,old_path=prompts.LEGACY_FOUNDERS_PATH,
+                             new_path=prompts.FOUNDERS_PATH,old_version='founders-v1',new_version='founders-v2')
+
+
+def refresh_founders_v3(conn, rules, now, *, apply=False):
+    from tee_arena.society import prompts
+    return _refresh_founders(conn,rules,now,apply=apply,old_path=prompts.FOUNDERS_PATH,
+                             new_path=prompts.FOUNDERS_V3_PATH,old_version='founders-v2',new_version='founders-v3')
+
+
+def _refresh_founders(conn, rules, now, *, apply, old_path, new_path, old_version, new_version):
     """Preview or explicitly adopt v2 for active, unchanged v1 founder profiles.
 
     A caller-owned transaction commits the changes. A savepoint keeps descriptions
@@ -223,13 +235,13 @@ def refresh_founders_v2(conn, rules, now, *, apply=False):
     from tee_arena.society import prompts
 
     now = _utc(now)
-    legacy = prompts.load_founders(prompts.LEGACY_FOUNDERS_PATH)
-    current = prompts.load_founders()
+    legacy = prompts.load_founders(old_path)
+    current = prompts.load_founders(new_path)
     expected = dict(FOUNDERS)
     for configured in (legacy, current):
         if {key: value["name"] for key, value in configured.items()} != expected:
             raise SocietyError("founder configuration identity mismatch")
-    result = {"version": "founders-v2", "applied": apply, "eligible": [], "updated": [], "skipped": {}}
+    result = {"version": new_version, "applied": apply, "eligible": [], "updated": [], "skipped": {}}
     tick_number = clock(conn)["tick"]
     with conn.transaction():
         query = "SELECT * FROM society_agents WHERE id=ANY(%s) ORDER BY id"
@@ -255,7 +267,7 @@ def refresh_founders_v2(conn, rules, now, *, apply=False):
             before = legacy[identifier]["personality"]
             after = current[identifier]["personality"]
             if row["public_description"] == after:
-                result["skipped"][identifier] = "already_v2"
+                result["skipped"][identifier] = 'already_'+new_version.rsplit('-',1)[1]
                 continue
             if row["public_description"] != before:
                 result["skipped"][identifier] = "custom_or_missing_description"
@@ -272,7 +284,7 @@ def refresh_founders_v2(conn, rules, now, *, apply=False):
             if changed is None:
                 raise SocietyError("founder description changed during refresh")
             event(conn, rules, tick_number, "founder_identity_updated", now, identifier,
-                  from_version="founders-v1", to_version="founders-v2",
+                  from_version=old_version, to_version=new_version,
                   previous_description=before, description=after)
             result["updated"].append(identifier)
     return result

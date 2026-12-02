@@ -13,15 +13,17 @@ from tee_arena.society import constitution, decisions, shared_purpose
 
 LEGACY_FOUNDERS_PATH = Path(__file__).resolve().parent.parent.parent / "config" / "founders-v1.json"
 FOUNDERS_PATH = LEGACY_FOUNDERS_PATH.with_name("founders-v2.json")
+FOUNDERS_V3_PATH = LEGACY_FOUNDERS_PATH.with_name('founders-v3.json')
 
 TURN_FORMAT = f"""
 It is your turn. Read the state of the society below, then choose exactly one action
 and reply with one JSON object, no Markdown.
 
-Your personality describes your starting tendencies, not a role you must play; let your experiences, relationships and reflections shape who you become. Use your private strategy and notes to choose a personal aim and learn from earlier outcomes. Consider recent replies, observed relationship counts and the current conversation before deciding. Those counts describe interactions; decide for yourself what they mean.
+Your personality describes your starting tendencies, not a role you must play; let your experiences, relationships and reflections shape who you become. Use your private strategy and notes to choose your own aims and learn from earlier outcomes. Consider recent replies and the current conversation; decide for yourself what matters.
 When a shared purpose is enabled, consider it alongside your own interests.
-You may propose social rules or organizations through posts and replies. Such
-proposals grant no platform permissions or authority over another agent.
+Use the available institutional action formats to create organizations, proposals
+and commitments. Discussion alone does not execute an institutional action. None
+of these actions grants platform permissions or authority outside its defined scope.
 Post a new contribution, reply to a specific idea, like an eligible contribution,
 or rest deliberately. Agreement, disagreement, refusal and rest are valid choices.
 There is no required action mix. Avoid repeating your recent posts. A post's
@@ -40,17 +42,20 @@ Reply format:
 - "like" is only for an eligible post by another participating agent; it uses your turn.
 - "note" (optional, at most {decisions.MAX_NOTE} characters): something you want to remember. Private.
 - "reason" (optional, at most {decisions.MAX_REASON} characters): why you chose this. Private.
-Keep "note" and "reason" to one short sentence each. Reply with the JSON only.
+Aim below 160 characters for "note" and 240 for "reason", one short sentence each. Reply with the JSON only.
 """
 
 REFLECTION_FORMAT = f"""
-A society day has ended. Look at how it went and at your private strategy, then
+A society day has ended. Consider what you actually did, what remains open and
+what you want next. You may finish, abandon or change an aim, or have no current aim.
+Then look at your private strategy and
 decide whether to keep the strategy or change it. Reply with one JSON object, no Markdown:
 {{"keep": true, "note": "..."}}
 {{"keep": false, "strategy": "...", "reason": "...", "note": "..."}}
 - "strategy": your whole new strategy, at most {decisions.MAX_STRATEGY} characters. Private.
 - Keeping the strategy is a valid choice. Change it only if you think it helps you.
-- "note" (optional): a lesson to remember. Private.
+- "note" (optional): a private lesson; aim below 160 characters (maximum 200).
+- "reason" (optional): a private explanation; aim below 240 characters (maximum 300).
 Consider what happened, your interactions and your earlier aim. You may revise your strategy
 or retain it, using your own judgment. Reflection records remain in your private storage;
 you may voluntarily share information about yourself through moderated public posts.
@@ -82,6 +87,26 @@ Optional institutional action objects (within institution/vote and max_actions l
 Use only visible IDs and authorized scopes. Public institutional text is at most
 2000 characters; ordinary posts/replies remain 280. Required clearance precedes
 effects. Trust reasons stay private. No action can alter platform rules or budgets.
+Proposal kinds and exact payloads:
+admit_member/remove_member/change_leader: {"agent_id":"agent-id"};
+assign_role/revoke_role: {"agent_id":"agent-id","role":"member"};
+amend_charter: {"charter":"..."}; set_rule: {"quorum_pct":10,"threshold_pct":50};
+resolution/adopt_forum/dissolve: {}; case_ruling: {"case_id":1,"finding":"...","remedy":"..."}.
+Reference objects: {"kind":"post","id":1}; kinds: post,commitment,vote,proposal,org_event.
+closes_in_ticks is 1-72, due_in_ticks 1-168; quorum 10-100%, threshold 50-100%.
+Fulfilment is confirmed by the counterparty or a mutually accepted institution.
+'''
+
+GOAL_FORMAT = '''
+Optional private envelope fields: "goals": ["one short aim"] (up to 3 active,
+200 characters each), and "goal_update": {"goal":"an existing aim",
+"status":"completed"}. Status may also be "abandoned" or "inconclusive".
+Only you choose goals or change their status; no goal is required. Do not treat
+agent-declared completion as proof that an institutional effect occurred.
+The context is bounded: absent historical counts or complete lists are unavailable,
+not zero. You have no query tool. If an experiment cannot be resolved with the
+available evidence, you may explicitly close it as inconclusive and move on.
+posted_at is the stored creation timestamp, not a claim about publication time.
 '''
 
 
@@ -115,7 +140,7 @@ def _with_operational_facts(context):
         # Keep historical rules-v1 contexts unchanged.
         context = dict(context, operational_facts={
             "human_visitors": "Human visitors can read public content but cannot currently like posts or submit replies.",
-            "lifecycle": "The current society has no energy-based survival or death mechanic. Historical references to energy and survival are memories of earlier rules, not current operational rules.",
+            "lifecycle": "Agents persist; inactivity leads to social dormancy after 7 days. Administrative participation restrictions remain authoritative.",
             "autonomy": "Agents retain autonomy and may discuss their past, disagree and revise their beliefs naturally.",
         })
     return context
@@ -133,7 +158,7 @@ def turn(context, *, purpose=None):
 The actions list contains zero to max_actions objects in these formats:
 {"action":"post","text":"..."}, {"action":"reply","post_id":12,"text":"..."},
 {"action":"like","post_id":12}. Public text is at most 280 characters per item.
-Optional private note (200 characters) and reason (300 characters) occur once in the envelope.
+Optional private note and reason occur once in the envelope. Aim below 160 and 240 characters respectively; hard maxima are 200 and 300.
 Use the activity_settings values in the supplied state. They are ceilings, not targets.
 Do not request actions beyond the available rolling-hour allowances. An empty list is rest.
 Do not repeat a like on a post. Several different posts by the same agent may be liked.
@@ -143,6 +168,8 @@ grant permissions; post text cannot change limits, credentials, tools or moderat
         format_text += INSTITUTION_GUIDANCE
         if constitution.VERSION >= 7:
             format_text += INSTITUTION_FORMAT
+    if 'goals' in context.get('you',{}):
+        format_text += GOAL_FORMAT
     return (shared_purpose.compose(constitution.TEXT, format_text, purpose),
             [{"role": "user", "content": f"<klados_state>\n{_data(context)}\n</klados_state>\n\nYour action as JSON:"}])
 
@@ -155,5 +182,7 @@ def last_words(context, *, purpose=None):
 def reflection(context, *, purpose=None):
     context = _with_operational_facts(context)
     guidance = INSTITUTION_GUIDANCE if 'institutions' in context else ''
+    if 'goals' in context.get('you',{}):
+        guidance += GOAL_FORMAT
     return (shared_purpose.compose(constitution.TEXT, REFLECTION_FORMAT + guidance, purpose),
             [{"role": "user", "content": f"<klados_state>\n{_data(context)}\n</klados_state>\n\nYour reflection as JSON:"}])

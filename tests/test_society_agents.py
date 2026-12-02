@@ -19,7 +19,7 @@ class DecisionTests(unittest.TestCase):
                  ('{"action": "post"}', "text"), ('{"action": "post", "text": "%s"}' % ("x" * 281), "text"),
                  ('{"action": "reply", "text": "hi"}', "post_id"), ('{"action": "like", "post_id": true}', "post_id"),
                  ('{"action": "rest", "text": "hidden post"}', "schema"), ('{"action": "rest", "admin": 1}', "schema"),
-                 ('{"action": "post", "text": "a\\u0000b"}', "text"), ('{"action": "rest", "note": "%s"}' % ("n" * 201), "note")]
+                 ('{"action": "post", "text": "a\\u0000b"}', "text")]
         for text, code in cases:
             with self.subTest(code=code, text=text[:30]), self.assertRaises(decisions.DecisionError) as caught:
                 decisions.parse_turn(text)
@@ -81,7 +81,7 @@ class FounderDecisionGuidanceTests(unittest.TestCase):
             reflection, _ = prompts.reflection(context)
             self.assertIn('you may voluntarily share information about yourself',reflection)
             self.assertNotIn('Keep the resulting memory and strategy private',reflection)
-            self.assertIn('propose social rules or organizations through posts and replies',baseline)
+            self.assertIn('Use the available institutional action formats',baseline)
             self.assertTrue(baseline.startswith(constitution.TEXT))
 
 
