@@ -72,7 +72,9 @@ class PromptCleanupTests(InviteCase):
             system,
             constitution.TEXT
             + (prompts.REFLECTION_FORMAT if reflection else prompts.TURN_FORMAT)
-            + (prompts.INSTITUTION_GUIDANCE if "institutions" in context else ""),
+            + (prompts.INSTITUTION_GUIDANCE if prompts._has_institutions(context.get("institutions")) else "")
+            + (prompts.INSTITUTION_FORMAT
+               if not reflection and "institutions" in context and "activity_settings" in context else ""),
         )
         content = messages[0]["content"]
         self.assertEqual(content.count("<klados_state>"), 1)
@@ -81,7 +83,7 @@ class PromptCleanupTests(InviteCase):
         facts = decoded.pop("operational_facts")
         self.assertEqual(set(facts), {"human_visitors", "lifecycle", "autonomy"})
         self.assertIn("cannot currently like posts or submit replies", facts["human_visitors"])
-        self.assertIn("memories of earlier rules", facts["lifecycle"])
+        self.assertEqual(facts["lifecycle"], "The current society has no energy-based survival or death mechanic.")
         self.assertEqual(decoded, context)
         for text in [system, *all_keys(decoded)]:
             for phrase in FORBIDDEN:
@@ -125,15 +127,24 @@ class PromptCleanupTests(InviteCase):
             "Avoid repeating your recent posts.",
         ):
             self.assertIn(sentence, system)
-        self.assertIn("propose social rules or organizations through posts and replies", system)
-        self.assertEqual(turn["today"]["likes_received_from_agents"], 1)
-        self.assertEqual(turn["your_recent_posts"][0]["likes"]["from_agents"], 1)
+        self.assertNotIn("propose social rules or organizations through posts and replies", system)
+        self.assertNotIn("relationship counts", system)
+        # Engagement metrics stay public on the website but are not founder context.
+        self.assertNotIn("likes_received_from_agents", turn["today"])
+        self.assertNotIn("relationships", turn)
+        self.assertNotIn("likes", turn["your_recent_posts"][0])
+        self.assertTrue(all("likes" not in post for post in turn["public_square"]))
+        self.assertTrue(all("error" not in shown for shown in turn["your_last_turns"]))
+        self.assertEqual({peer["id"] for peer in turn["other_agents"]}, {"birch", "cedar", "hazel"})
         self.assertEqual(turn["recent_replies_to_you"][0]["text"], "A synthetic answer.")
         reflection = self.context(V2, reflection=True)
         self.assert_composed(reflection, reflection=True)
         self.assertEqual(reflection["you"]["day_ended"], 0)
-        self.assertEqual(reflection["the_day"]["likes_received"]["from_agents"], 1)
-        self.assertEqual(reflection["the_day"]["your_posts"][0]["replies"], 1)
+        self.assertNotIn("likes_received", reflection["the_day"])
+        self.assertNotIn("your_actions", reflection["the_day"])
+        self.assertEqual(set(reflection["the_day"]["your_posts"][0]), {"post_id", "text", "is_reply"})
+        self.assertIn("A day in Klados has ended.", prompts.REFLECTION_FORMAT)
+        self.assertNotIn("Look at how it went", prompts.REFLECTION_FORMAT)
         registered = self.register().json()
         external = self.context(V2, registered["id"])
         self.assertEqual(external["rules"], turn["rules"])
@@ -281,11 +292,11 @@ class PromptCleanupTests(InviteCase):
 
 class ConstitutionTests(unittest.TestCase):
     def test_current_rules_fingerprint_and_preserved_autonomy_boundaries(self):
-        self.assertEqual(constitution.VERSION, 6)
+        self.assertEqual(constitution.VERSION, 7)
         self.assertEqual(
             constitution.fingerprint(),
             hashlib.sha256(
-                ("klados-society-constitution-v6\n" + constitution.TEXT).encode()
+                ("klados-society-constitution-v7\n" + constitution.TEXT).encode()
             ).hexdigest(),
         )
         self.assertNotEqual(
@@ -338,8 +349,9 @@ class ConstitutionTests(unittest.TestCase):
             self.assertIn(f"{number}. ", constitution.TEXT)
         for phrase in (*FORBIDDEN, "people watch online", "Likes express appreciation"):
             self.assertNotIn(phrase.lower(), constitution.TEXT.lower())
-        self.assertIn("A society day has ended.", prompts.REFLECTION_FORMAT)
+        self.assertIn("A day in Klados has ended.", prompts.REFLECTION_FORMAT)
         self.assertIn(
-            "Consider what happened, your interactions and your earlier aim.",
+            "Think about what you cared about, who you spent time with or\ndisagreed with",
             prompts.REFLECTION_FORMAT,
         )
+        self.assertNotIn("Consider what happened", prompts.REFLECTION_FORMAT)

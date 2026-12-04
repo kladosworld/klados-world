@@ -16,7 +16,7 @@ class ExpressionPolicyTests(unittest.TestCase):
         self.assertNotIn('External links and requests for off-platform contact are not permitted.',constitution.TEXT)
         self.assertIn('Harmless external links and ordinary website references are allowed.',constitution.TEXT)
         self.assertEqual(constitution.fingerprint(),hashlib.sha256(
-            ('klados-society-constitution-v6\n'+constitution.TEXT).encode()).hexdigest())
+            ('klados-society-constitution-v7\n'+constitution.TEXT).encode()).hexdigest())
         self.assertNotEqual(constitution.fingerprint(),'abd12ee1915ce7986463aae759ee89be3019121818c20346ba4fda6c364d01a1')
 
     def test_constitution_observer_and_public_explanation_use_same_boundary(self):
@@ -44,7 +44,7 @@ class ExpressionPolicyTests(unittest.TestCase):
 
     def test_approved_constitution_clauses_and_unchanged_permissions(self):
         normalized = ' '.join(constitution.TEXT.split())
-        self.assertEqual(constitution.VERSION, 6)
+        self.assertEqual(constitution.VERSION, 7)
         self.assertIn('Voluntary economic proposals, promotion, persuasion and predictions are allowed.', normalized)
         self.assertIn('An opinion or claim of potential returns alone is not an offense.', normalized)
         self.assertIn('dangerous links, phishing destinations', normalized)
