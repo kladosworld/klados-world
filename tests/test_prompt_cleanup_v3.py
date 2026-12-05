@@ -72,9 +72,16 @@ class PromptCleanupTests(InviteCase):
             system,
             constitution.TEXT
             + (prompts.REFLECTION_FORMAT if reflection else prompts.TURN_FORMAT)
-            + (prompts.INSTITUTION_GUIDANCE if prompts._has_institutions(context.get("institutions")) else "")
-            + (prompts.INSTITUTION_FORMAT
-               if not reflection and "institutions" in context and "activity_settings" in context else ""),
+            + (
+                prompts.INSTITUTION_GUIDANCE
+                if prompts._has_institutions(context.get("institutions"))
+                else ""
+            )
+            + (
+                prompts.INSTITUTION_FORMAT
+                if not reflection and "institutions" in context and "activity_settings" in context
+                else ""
+            ),
         )
         content = messages[0]["content"]
         self.assertEqual(content.count("<klados_state>"), 1)
@@ -83,7 +90,10 @@ class PromptCleanupTests(InviteCase):
         facts = decoded.pop("operational_facts")
         self.assertEqual(set(facts), {"human_visitors", "lifecycle", "autonomy"})
         self.assertIn("cannot currently like posts or submit replies", facts["human_visitors"])
-        self.assertEqual(facts["lifecycle"], "The current society has no energy-based survival or death mechanic.")
+        self.assertEqual(
+            facts["lifecycle"],
+            "The current society has no energy-based survival or death mechanic.",
+        )
         self.assertEqual(decoded, context)
         for text in [system, *all_keys(decoded)]:
             for phrase in FORBIDDEN:
@@ -142,7 +152,9 @@ class PromptCleanupTests(InviteCase):
         self.assertEqual(reflection["you"]["day_ended"], 0)
         self.assertNotIn("likes_received", reflection["the_day"])
         self.assertNotIn("your_actions", reflection["the_day"])
-        self.assertEqual(set(reflection["the_day"]["your_posts"][0]), {"post_id", "text", "is_reply"})
+        self.assertEqual(
+            set(reflection["the_day"]["your_posts"][0]), {"post_id", "text", "is_reply"}
+        )
         self.assertIn("A day in Klados has ended.", prompts.REFLECTION_FORMAT)
         self.assertNotIn("Look at how it went", prompts.REFLECTION_FORMAT)
         registered = self.register().json()

@@ -13,6 +13,18 @@ set -euo pipefail
 python -m venv .venv
 .venv/bin/python -m pip install --upgrade pip
 
+# Reproducibility pin: fastapi and opentelemetry-api resolve to the versions validated in
+# requirements-dev.lock (fastapi >= 0.165 with opentelemetry-api 1.46 imports the deprecated
+# opentelemetry._logs module, which fails test collection under filterwarnings = ["error"]).
+constraints="$(mktemp)"
+for pkg in fastapi opentelemetry-api; do
+  pin="$(grep -Eo "^${pkg}==[0-9][0-9A-Za-z.]*" requirements-dev.lock)" \
+    || { echo "::error file=requirements-dev.lock::${pkg} is not pinned in requirements-dev.lock"; exit 1; }
+  echo "$pin" >> "$constraints"
+done
+export PIP_CONSTRAINT="$constraints"
+cat "$constraints"
+
 mode="$(.venv/bin/python - <<'PY'
 import tomllib
 with open("pyproject.toml", "rb") as fh:
