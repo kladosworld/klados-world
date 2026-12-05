@@ -20,15 +20,18 @@ def current(conn):
 
 def require_purpose(conn, purpose):
     era=current(conn)
-    if era['id']==2 and (purpose is None or purpose.version!=era['purpose']
+    if era['id']>=2 and (purpose is None or purpose.version!=era['purpose']
                          or purpose.fingerprint()!=era['purpose_sha256']):
         raise society.SocietyError('era_purpose_mismatch')
 
 
 def start(conn, rules, now, *, purpose, reference, approved_by, apply=False):
-    """Preview by default. Caller owns commit. Only the one-time Era 2 is supported."""
-    if type(apply) is not bool or purpose!=shared_purpose.EVOLUTION_VERSION:
+    """Preview by default. Caller owns commit. Era 2 (purpose v3) after Era 1, then the
+    one-time Era 3 (purpose v4) after Era 2. Each era is started exactly once."""
+    targets={shared_purpose.EVOLUTION_VERSION:2, shared_purpose.RELAUNCH_VERSION:3}
+    if type(apply) is not bool or purpose not in targets:
         raise society.SocietyError('invalid_era_request')
+    target=targets[purpose]
     for value in (reference,approved_by):
         if not isinstance(value,str) or not value.strip() or len(value)>200 or any(ord(c)<32 for c in value):
             raise society.SocietyError('era_approval_required')
@@ -47,26 +50,28 @@ def start(conn, rules, now, *, purpose, reference, approved_by, apply=False):
         if not state['paused'] or not rules.persistent:
             raise society.SocietyError('paused_persistent_society_required')
         before=current(conn)
-        if before['id']==2:
+        if before['id']==target:
             if (before['purpose'],before['purpose_sha256'],before['reference'],before['approved_by'])!=(purpose,selected.fingerprint(),reference,approved_by):
                 raise society.SocietyError('era_already_started_with_different_approval')
-            return {'era':2,'changed':False,'preview':not apply,'started_tick':before['started_tick']}
+            return {'era':target,'changed':False,'preview':not apply,'started_tick':before['started_tick']}
+        if before['id']!=target-1:
+            raise society.SocietyError('era_order')
         expected=prompts.load_founders()
         rows=conn.execute("SELECT id,name,kind,status,participation,public_description FROM society_agents WHERE kind='founder' ORDER BY id FOR UPDATE").fetchall()
         if len(rows)!=4 or any(r['id'] not in expected or r['name']!=expected[r['id']]['name']
                 or r['public_description']!=expected[r['id']]['personality']
                 or r['status']!='alive' or r['participation']!='active' for r in rows):
-            raise society.SocietyError('active_identity_v2_founders_required')
+            raise society.SocietyError('active_current_identity_founders_required')
         if conn.execute("SELECT 1 FROM society_turns WHERE status='claimed' LIMIT 1").fetchone():
             raise society.SocietyError('claimed_turns_require_reconciliation')
-        result={'era':2,'changed':False,'preview':not apply,'started_tick':state['tick'],
+        result={'era':target,'changed':False,'preview':not apply,'started_tick':state['tick'],
                 'purpose':purpose,'purpose_sha256':selected.fingerprint()}
         if apply:
             # Server time avoids an operator-supplied backdate including old social data.
             conn.execute('''INSERT INTO society_eras(id,started_at,started_tick,purpose,purpose_sha256,reference,approved_by)
-                VALUES (2,clock_timestamp(),%s,%s,%s,%s,%s)''',
-                (state['tick'],purpose,selected.fingerprint(),reference,approved_by))
-            society.event(conn,rules,state['tick'],'era_started',now,era=2,purpose=purpose,
+                VALUES (%s,clock_timestamp(),%s,%s,%s,%s,%s)''',
+                (target,state['tick'],purpose,selected.fingerprint(),reference,approved_by))
+            society.event(conn,rules,state['tick'],'era_started',now,era=target,purpose=purpose,
                           purpose_sha256=selected.fingerprint(),reference=reference,approved_by=approved_by)
             result['changed']=True
         return result

@@ -230,13 +230,21 @@ def _v2_turn_shape(context):
     limits.pop("energy_enabled")
     limits.pop("persistent_agents")
     limits["likes_you_may_give_per_agent_per_day"] = limits.pop("likes_you_may_give_per_founder_per_day")
+    # Founders see conversation and outcomes, not engagement metrics (launch v7).
     today = context["today"]
-    today["likes_received_from_agents"] = today.pop("likes_received_from_founders")
+    today.pop("likes_received_from_people")
+    today.pop("likes_received_from_founders")
     today["agents_you_already_liked"] = today.pop("founders_you_already_liked")
-    context["other_agents"] = [{"name": peer["name"], "active": peer["alive"]}
+    # Agent ids are the only valid targets of commit, trust and case actions.
+    context["other_agents"] = [{"id": peer["id"], "name": peer["name"], "active": peer["alive"]}
                                for peer in context.pop("other_founders")]
+    context.pop("relationships")
+    for post in context["public_square"]:
+        post.pop("likes", None)
     for post in context["your_recent_posts"]:
-        post["likes"]["from_agents"] = post["likes"].pop("from_founders")
+        post.pop("likes")
+    for shown in context["your_last_turns"]:
+        shown.pop("error")
     return context
 
 
@@ -246,9 +254,12 @@ def _v2_reflection_shape(context):
     context["you"]["day_ended"] = context["you"].pop("day_of_life_ended")
     context["you"].pop("max_days")
     day = context["the_day"]
-    day["likes_received"]["from_agents"] = day["likes_received"].pop("from_founders")
+    # A personal review, not a performance review: no like tallies or action counts.
+    day.pop("likes_received")
+    day.pop("your_actions")
     for post in day["your_posts"]:
-        post["likes"]["from_agents"] = post["likes"].pop("from_founders")
+        post.pop("likes")
+        post.pop("replies")
     return context
 
 
@@ -308,7 +319,7 @@ def turn_context(conn, rules, agent_id):
         "relationships": [{"name": peer["name"],
                            **{kind: counts.get(peer["id"], 0) for kind, counts in relations.items()}}
                           for peer in others[:RELATIONSHIPS_SHOWN]],
-        "your_recent_posts": _own_posts(conn, agent_id, tick),
+        "your_recent_posts": _own_posts(conn, agent_id, tick, limit=10 if rules.persistent else 5),
         "recent_replies_to_you": _replies_to(conn, agent_id, tick, names, verified=(rules.persistent or agent["kind"] == "external")),
         "your_last_turns": [{"hours_ago": tick - r["tick"], "action": r["action"],
                              "error": r["error"]} for r in recent],
@@ -329,6 +340,8 @@ def turn_context(conn, rules, agent_id):
         context["rules"]["what_people_can_do"] = "read the public website"
         from arena import institution_context
         context["institutions"] = institution_context.build(conn, agent_id)
+        for shown, row in zip(context["other_founders"], others):
+            shown["id"] = row["id"]
         return _v2_turn_shape(context)
     return context
 

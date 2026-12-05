@@ -57,7 +57,7 @@ def event(conn, rules, tick, kind, now, agent_id=None, **data):
 def found(conn, rules, now, founders=FOUNDERS, descriptions=None):
     """Create the paused society: the founders with their starting energy (and Stone, if enabled).
 
-    ``descriptions`` maps agent id to its public description (default: config/founders-v2.json).
+    ``descriptions`` maps agent id to its public description (default: the current config/founders file).
     """
     now = _utc(now)
     if descriptions is None:
@@ -215,21 +215,36 @@ def sync_descriptions(conn, now, descriptions=None):
 
 
 def refresh_founders_v2(conn, rules, now, *, apply=False):
-    """Preview or explicitly adopt v2 for active, unchanged v1 founder profiles.
+    """Preview or explicitly adopt v2 for active, unchanged v1 founder profiles."""
+    from tee_arena.society import prompts
 
-    A caller-owned transaction commits the changes. A savepoint keeps descriptions
+    return _refresh_founders(conn, rules, now, apply, prompts.LEGACY_FOUNDERS_PATH,
+                             prompts.V2_FOUNDERS_PATH, "founders-v1", "founders-v2")
+
+
+def refresh_founders_v3(conn, rules, now, *, apply=False):
+    """Preview or explicitly adopt v3 for active founders whose profile is exactly v2."""
+    from tee_arena.society import prompts
+
+    return _refresh_founders(conn, rules, now, apply, prompts.V2_FOUNDERS_PATH,
+                             prompts.FOUNDERS_PATH, "founders-v2", "founders-v3")
+
+
+def _refresh_founders(conn, rules, now, apply, from_path, to_path, from_version, to_version):
+    """A caller-owned transaction commits the changes. A savepoint keeps descriptions
     and audit events atomic even if the caller handles a failure and later commits.
+    Only an exact previous-version description is replaced; custom text never is.
     """
     from tee_arena.society import prompts
 
     now = _utc(now)
-    legacy = prompts.load_founders(prompts.LEGACY_FOUNDERS_PATH)
-    current = prompts.load_founders()
+    legacy = prompts.load_founders(from_path)
+    current = prompts.load_founders(to_path)
     expected = dict(FOUNDERS)
     for configured in (legacy, current):
         if {key: value["name"] for key, value in configured.items()} != expected:
             raise SocietyError("founder configuration identity mismatch")
-    result = {"version": "founders-v2", "applied": apply, "eligible": [], "updated": [], "skipped": {}}
+    result = {"version": to_version, "applied": apply, "eligible": [], "updated": [], "skipped": {}}
     tick_number = clock(conn)["tick"]
     with conn.transaction():
         query = "SELECT * FROM society_agents WHERE id=ANY(%s) ORDER BY id"
@@ -255,7 +270,7 @@ def refresh_founders_v2(conn, rules, now, *, apply=False):
             before = legacy[identifier]["personality"]
             after = current[identifier]["personality"]
             if row["public_description"] == after:
-                result["skipped"][identifier] = "already_v2"
+                result["skipped"][identifier] = "already_" + to_version.rsplit("-", 1)[1]
                 continue
             if row["public_description"] != before:
                 result["skipped"][identifier] = "custom_or_missing_description"
@@ -272,7 +287,7 @@ def refresh_founders_v2(conn, rules, now, *, apply=False):
             if changed is None:
                 raise SocietyError("founder description changed during refresh")
             event(conn, rules, tick_number, "founder_identity_updated", now, identifier,
-                  from_version="founders-v1", to_version="founders-v2",
+                  from_version=from_version, to_version=to_version,
                   previous_description=before, description=after)
             result["updated"].append(identifier)
     return result
