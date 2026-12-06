@@ -93,12 +93,16 @@ def act(conn, rules, agent_id, tick, decision, now, *, charged_microusd=0, priva
 
 def apply_action(conn, rules, agent_id, tick, decision, now, *, action_key, post_origin=None, limits=None):
     """Shared transactional mutations; caller owns turn/receipt and authentication."""
-    from arena import operation_locks
+    from arena import operation_locks, spam_control
     operation_locks.social(conn)
     from tee_arena.society.decisions import INSTITUTION_ACTIONS
     if decision['action'] in INSTITUTION_ACTIONS:
         operation_locks.institutions(conn)
     outcome = {"action": decision["action"]}
+    if rules.persistent:
+        # Retain exclusion through savepoint rollback and durable offense recording.
+        conn.execute('SELECT pg_advisory_xact_lock(%s,hashtext(%s))',
+                     (activity_limits.LOCK_NAMESPACE, agent_id))
     try:
         with conn.transaction():  # savepoint: a refused action leaves nothing behind
             from tee_arena import paid_control
@@ -106,6 +110,8 @@ def apply_action(conn, rules, agent_id, tick, decision, now, *, action_key, post
                 raise society.SocietyError('emergency_stopped')
             _alive_agent(conn, agent_id, acting=True)
             action = decision["action"]
+            if rules.persistent:
+                spam_control.check(conn, agent_id, action, now)
             from tee_arena.society.decisions import INSTITUTION_ACTIONS
             if action in INSTITUTION_ACTIONS:
                 from arena import institutions
@@ -143,6 +149,9 @@ def apply_action(conn, rules, agent_id, tick, decision, now, *, action_key, post
             if decision.get("note"):
                 conn.execute("INSERT INTO society_notes (agent_id, tick, text, created_at) VALUES (%s, %s, %s, %s)",
                              (agent_id, tick, decision["note"], now))
+    except spam_control.Restricted as error:
+        outcome = {"action": "rest", "error": "spam_suspended", "wanted": decision["action"],
+                   **error.restriction}
     except activity_limits.ActivityLimit as error:
         outcome = {"action": "rest", "error": "activity_limit", "wanted": error.action,
                    "limit": error.limit, "window_seconds": activity_limits.WINDOW_SECONDS,
@@ -163,6 +172,11 @@ def apply_action(conn, rules, agent_id, tick, decision, now, *, action_key, post
             "moderation_queue_full": "moderation_queue_full",
         }.get(str(error), "action_refused")
         outcome = {"action": "rest", "error": code, "wanted": decision["action"]}
+        if rules.persistent and code == 'duplicate_post':
+            feedback = spam_control.record_duplicate(conn, rules, agent_id, tick, decision['text'], now,
+                action_key=action_key, reply_to=decision.get('post_id') if decision['action'] == 'reply' else None)
+            if feedback is not None:
+                outcome['spam_control'] = feedback
     return outcome
 
 

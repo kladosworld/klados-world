@@ -135,6 +135,11 @@ class Worker:
         if society.clock(self.conn)['paused'] or paid_control.killed():
             self.conn.commit()
             return None
+        if self.rules.persistent:
+            from arena import spam_control
+            if spam_control.status(self.conn, agent_id, self.now()) is not None:
+                self.conn.commit()
+                return None  # Only this founder's social inference is deferred; reflections continue.
         eras.require_purpose(self.conn, self.purpose)
         if not society.claim_turn(self.conn, agent_id, tick, self.now()):
             self.conn.commit()

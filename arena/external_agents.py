@@ -252,6 +252,9 @@ def tick_check(conn, rules, identifier, now):
     # One snapshot for clock and turn availability, without loading private context.
     state = conn.execute("SELECT tick, paused, last_tick_at FROM society_clock").fetchone()
     reason = "paused" if state["paused"] else None
+    from arena import spam_control
+    if reason is None and spam_control.status(conn, identifier, now) is not None:
+        reason = 'spam_suspended'
     if reason is None and not owner_verified(conn, identifier):
         reason = 'owner_verification_required'
     return {
@@ -630,7 +633,10 @@ def install(app, connection_factory, now):
                         society.event(conn,rules,society.clock(conn)['tick'],'moderation_backpressure',timestamp,
                                       agent['id'],priority='mandatory',reason='queue_capacity')
                 response = JSONResponse(result, status_code=201 if agent is None else 200)
-                if result.get("error") == "activity_limit":
+                if result.get("error") == "spam_suspended":
+                    response = JSONResponse(result, status_code=403,
+                                            headers={"Retry-After": str(result["retry_after_seconds"])})
+                elif result.get("error") == "activity_limit":
                     response = JSONResponse(result, status_code=429,
                                             headers={"Retry-After": str(result["retry_after_seconds"])})
                 elif result.get("error") == "moderation_queue_full":
