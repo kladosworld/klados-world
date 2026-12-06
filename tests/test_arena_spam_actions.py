@@ -23,7 +23,7 @@ class SpamActionsTests(InviteCase):
     def seed(self, identifier='alder', text=TEXT, reply_to=None):
         row = self.conn.execute("""INSERT INTO society_posts(author_id,tick,text,status,created_at,reply_to)
             VALUES (%s,0,%s,'published',%s,%s) RETURNING id""",
-            (identifier, text, self.now-timedelta(hours=2), reply_to)).fetchone()
+            (identifier, text, self.now-timedelta(minutes=2), reply_to)).fetchone()
         self.conn.commit()
         return row['id']
 
@@ -56,13 +56,14 @@ class SpamActionsTests(InviteCase):
         self.now = until
         self.assertEqual(self.act('one')['spam_control']['level'], 'warning')
         self.assertEqual(len(spam_control.history(self.conn, 'alder')), 2)  # old key never a new strike
+        self.seed()  # A genuinely recent duplicate starts a new cycle, not old history.
         self.assertEqual(self.act('three')['spam_control']['level'], 'warning')
         self.assertEqual(self.act('four')['spam_control']['level'], 'suspended')
         self.assertEqual([dict(r) for r in self.conn.execute("SELECT * FROM society_events WHERE kind=ANY(%s) ORDER BY id",
                          (list(spam_control.EVENTS),))][:2], events)
         self.assertEqual(dict(self.conn.execute("SELECT * FROM society_agents WHERE id='alder'").fetchone()), before)
         self.assertTrue(society.clock(self.conn)['paused'])
-        self.assertEqual(self.conn.execute("SELECT count(*) AS n FROM society_posts WHERE author_id='alder'").fetchone()['n'], 1)
+        self.assertEqual(self.conn.execute("SELECT count(*) AS n FROM society_posts WHERE author_id='alder'").fetchone()['n'], 2)
 
     def test_restriction_blocks_social_actions_not_rest_or_other_agents_and_does_not_extend(self):
         until = self.suspend()
@@ -142,7 +143,7 @@ class SpamActionsTests(InviteCase):
         self.seed()
         self.conn.execute("UPDATE society_clock SET tick=1,paused=false")
         self.assertTrue(society.claim_turn(self.conn, 'alder', 1, self.now))
-        settings = {'version': 0, 'values': activity_settings.DEFAULTS}
+        settings = {'version': 0, 'values': dict(activity_settings.DEFAULTS, post=10)}
         founder_batch.save(self.conn, 'alder', 1,
             {'actions': [{'action': 'post', 'text': TEXT}, {'action': 'post', 'text': TEXT}, {'action': 'rest'}]},
             settings, 0, 'live')
@@ -180,3 +181,24 @@ class SpamActionsTests(InviteCase):
         instance.gateway.call.assert_not_called()
         self.assertIsNone(self.conn.execute("SELECT 1 FROM society_turns WHERE agent_id='alder'").fetchone())
         self.assertFalse(society.clock(self.conn)['paused'])
+
+    def test_historical_and_rolling_boundary_exact_repeats_never_accrue_strikes(self):
+        post = self.seed()
+        cutoff = self.now-timedelta(hours=1)
+        self.conn.execute('UPDATE society_posts SET created_at=%s WHERE id=%s', (cutoff, post))
+        self.conn.commit()
+        self.assertIsNone(self.act('boundary').get('spam_control'))
+        self.conn.execute('UPDATE society_posts SET created_at=%s WHERE id=%s',
+                          (cutoff+timedelta(microseconds=1), post))
+        self.conn.commit()
+        self.assertTrue(spam_control.exact_duplicate(self.conn, 'alder', TEXT, None, self.now))
+        self.conn.execute('UPDATE society_posts SET created_at=%s WHERE id=%s',
+                          (self.now-timedelta(minutes=2), post))
+        self.conn.execute('INSERT INTO society_eras(id,started_tick,started_at) VALUES (1,0,%s)',
+                          (self.now-timedelta(minutes=1),))
+        self.conn.commit()
+        self.assertIsNone(self.act('old-era').get('spam_control'))
+        self.assertEqual(spam_control.history(self.conn, 'alder'), [])
+        self.conn.execute('UPDATE society_posts SET created_at=%s WHERE id=%s', (self.now, post))
+        self.conn.commit()
+        self.assertEqual(self.act('current-era')['spam_control']['level'], 'warning')

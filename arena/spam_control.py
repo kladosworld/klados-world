@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 import math
 import unicodedata
 
-from arena import activity_limits, society
+from arena import activity_limits, society, eras
 
 DURATION = timedelta(hours=6)
 POLICY = 'spam-v2-action'
@@ -19,10 +19,12 @@ def normalized(text):
     return ' '.join(unicodedata.normalize('NFKC', text).casefold().split())
 
 
-def exact_duplicate(conn, agent_id, text, reply_to):
-    """No semantic classification; a different reply target is a different context."""
-    rows = conn.execute('''SELECT text,reply_to FROM society_posts WHERE author_id=%s
-        ORDER BY id DESC LIMIT 5''', (agent_id,)).fetchall()
+def exact_duplicate(conn, agent_id, text, reply_to, now):
+    """Only recent current-era exact submissions; old greetings are not offenses."""
+    now = society._utc(now)
+    rows = conn.execute(f'''SELECT text,reply_to FROM society_posts WHERE author_id=%s
+        AND created_at>%s AND created_at<=%s AND created_at>={eras.SINCE}
+        ORDER BY id DESC LIMIT 5''', (agent_id, now-timedelta(hours=1), now)).fetchall()
     return any(row['reply_to'] == reply_to and normalized(row['text']) == normalized(text) for row in rows)
 
 
@@ -70,7 +72,7 @@ def record_duplicate(conn, rules, agent_id, tick, text, now, *, action_key, repl
     if previous:
         return {'level': 'warning' if previous['kind'] == 'spam_warning' else 'suspended',
                 'expires_at': previous['data'].get('expires_at')}
-    if not exact_duplicate(conn, agent_id, text, reply_to):
+    if not exact_duplicate(conn, agent_id, text, reply_to, now):
         return None
     restriction = status(conn, agent_id, now)
     if restriction is not None:
