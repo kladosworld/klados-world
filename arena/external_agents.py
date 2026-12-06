@@ -600,6 +600,7 @@ def install(app, connection_factory, now):
                         result = society_life.turn_context(conn, rules, agent["id"])
                         if result.get("state_version") == 2:
                             result["rules"]["activity_limits_per_hour"] = dict(EXTERNAL_ACTION_LIMITS)
+                            result['rules'].pop('likes_you_may_give_per_agent_per_day', None)
                             result['ownership_verified'] = owner_verified(conn,agent['id'])
                             result['rules']['max_actions'] = 9
                     elif request.url.path.endswith("/actions"):
