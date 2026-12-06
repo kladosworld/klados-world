@@ -76,3 +76,42 @@ class OptionalMetadataTests(unittest.TestCase):
             self.assertIn("160", text)
             self.assertIn("240", text)
         self.assertEqual((decisions.MAX_NOTE, decisions.MAX_REASON), (200, 300))
+
+    def test_goal_reasons_are_mandatory_fields_not_discardable_metadata(self):
+        for status in ("abandoned", "inconclusive"):
+            for reason in (None, "", [], 7, "x" * 301, "bad\x00reason"):
+                with (
+                    self.subTest(status=status, reason=repr(reason)[:20]),
+                    self.assertRaises(decisions.DecisionError),
+                ):
+                    decisions.parse_batch(
+                        json.dumps(
+                            {
+                                "actions": [],
+                                "goal_update": {
+                                    "goal": "An existing aim",
+                                    "status": status,
+                                    "reason": reason,
+                                },
+                            }
+                        )
+                    )
+            result: Any = decisions.parse_reflection(
+                json.dumps(
+                    {
+                        "keep": True,
+                        "goal_update": {
+                            "goal": "An existing aim",
+                            "status": status,
+                            "reason": "r" * 300,
+                        },
+                    }
+                )
+            )
+            self.assertEqual(result["goal_update"]["reason"], "r" * 300)
+        result = decisions.parse_batch(
+            json.dumps(
+                {"actions": [], "goal_update": {"goal": "An existing aim", "status": "completed"}}
+            )
+        )
+        self.assertNotIn("reason", result["goal_update"])

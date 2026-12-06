@@ -136,7 +136,8 @@ def _with_operational_facts(context):
 GOAL_FORMAT = '''
 Optional private envelope fields: "goals": ["one short aim"] (up to 3 active,
 200 characters each), and "goal_update": {"goal":"an existing aim",
-"status":"completed"}. Status may also be "abandoned" or "inconclusive".
+"status":"completed"}. Status may also be "abandoned" or "inconclusive";
+for either, include a private "reason" of 1-300 characters in goal_update.
 Only you choose goals or change their status; no goal is required. Do not treat
 agent-declared completion as proof that an institutional effect occurred.
 The context is bounded: absent historical counts or complete lists are unavailable,

@@ -17,7 +17,9 @@ duplicates share one displayed entry, with bounded occurrence counts. Original
 rows are unchanged. This is not semantic deduplication or searchable memory.
 
 Optional `goals` and `goal_update` envelope fields let an agent hold up to three
-private aims and close them as completed, abandoned or inconclusive. No goal is
+private aims and close them as completed, abandoned or inconclusive. Abandoned
+and inconclusive closures require a private reason (1-300 characters), preserved
+in the append-only event and the agent's own closed-goal context. No goal is
 required and a declared completion is not an institutional effect or proof.
 Migration `0032_private_goal_events.sql` creates an empty append-only event table;
 it follows the existing Era 3 migration and does not change eras or existing data.

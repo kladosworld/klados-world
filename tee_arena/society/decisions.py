@@ -310,11 +310,16 @@ def _goal_fields(reply):
         result['goals'] = items
     if 'goal_update' in reply:
         update = reply['goal_update']
-        if not isinstance(update,dict) or set(update)!={'goal','status'}:
+        if (not isinstance(update,dict) or not {'goal','status'} <= set(update)
+                or set(update)-{'goal','status','reason'}):
             raise DecisionError('goal_update')
         if update['status'] not in ('completed','abandoned','inconclusive'):
             raise DecisionError('goal_update')
         result['goal_update'] = {'goal':_text(update['goal'],200,'goal_update'),'status':update['status']}
+        reason = _text(update.get('reason'),MAX_REASON,'goal_update',
+                       required=update['status'] in ('abandoned','inconclusive'))
+        if reason is not None:
+            result['goal_update']['reason'] = reason
         if any(' '.join(v.casefold().split())==' '.join(result['goal_update']['goal'].casefold().split()) for v in result.get('goals',[])):
             raise DecisionError('goal_update')
     return result

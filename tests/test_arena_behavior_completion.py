@@ -35,10 +35,12 @@ class BehaviorTests(InviteCase):
         self.assertIsNone(founder_memory.apply(self.conn,'alder',decision,1,self.now,'request:1'))
         self.assertEqual(len(founder_memory.goals_view(self.conn,'alder')['current']),1)
         self.assertEqual(founder_memory.goals_view(self.conn,'birch')['current'],[])
-        close=decisions.parse_batch(json.dumps({'actions':[],'goal_update':{'goal':'Test an idea','status':'inconclusive'}}))
+        close=decisions.parse_batch(json.dumps({'actions':[],'goal_update':{'goal':'Test an idea','status':'inconclusive','reason':'Available context cannot establish the result.'}}))
         founder_memory.apply(self.conn,'alder',close,2,self.now,'request:2')
         self.assertEqual(founder_memory.goals_view(self.conn,'alder')['current'],[])
         self.assertEqual(founder_memory.goals_view(self.conn,'alder')['closed'][0]['status'],'inconclusive')
+        self.assertEqual(founder_memory.goals_view(self.conn,'alder')['closed'][0]['reason'],close['goal_update']['reason'])
+        self.assertIsNone(founder_memory.apply(self.conn,'alder',close,2,self.now,'request:2'))
         self.assertIsNone(founder_memory.apply(self.conn,'alder',decision,1,self.now,'request:1'))
         self.assertEqual(self.conn.execute('SELECT count(*) AS n FROM society_goal_events').fetchone()['n'],2)
         self.assertEqual(self.conn.execute('SELECT count(*) AS n FROM society_posts').fetchone()['n'],0)
@@ -108,7 +110,7 @@ class BehaviorTests(InviteCase):
         founder_batch.save(self.conn,'alder',1,{'actions':[],'goals':['Resolve without inventing counts']},settings,0,'mock')
         self.assertEqual(founder_batch.execute(self.conn,rules.load(),'alder',1,self.now),'done')
         self.assertIsNone(founder_batch.execute(self.conn,rules.load(),'alder',1,self.now))
-        decision=decisions.parse_reflection('{"keep":true,"goal_update":{"goal":"Resolve without inventing counts","status":"abandoned"}}')
+        decision=decisions.parse_reflection('{"keep":true,"goal_update":{"goal":"Resolve without inventing counts","status":"abandoned","reason":"I no longer choose this aim."}}')
         society_life.record_reflection(self.conn,'alder',0,1,decision,self.now)
         self.assertIsNone(society_life.record_reflection(self.conn,'alder',0,1,decision,self.now))
         self.assertEqual(len(founder_memory.goals_view(self.conn,'alder')['closed']),1)
@@ -151,3 +153,16 @@ class BehaviorTests(InviteCase):
         after={table:list(self.conn.execute(sql.SQL('SELECT to_jsonb(t) AS row FROM {} t ORDER BY to_jsonb(t)::text').format(sql.Identifier(table)))) for table in tables}
         self.assertEqual(before,after)
         self.assertEqual(founder_memory.goals_view(self.conn,'birch')['current'],[])
+
+    def test_goal_closure_reason_is_required_private_and_replay_stable(self):
+        self.tick()
+        for status in ('abandoned','inconclusive'):
+            goal='An optional '+status+' aim'
+            founder_memory.apply(self.conn,'alder',{'goals':[goal]},1,self.now,status+':open')
+            decision=decisions.parse_batch(json.dumps({'actions':[], 'goal_update':{
+                'goal':goal,'status':status,'reason':'The evidence is unavailable.'}}))
+            self.assertIsNone(founder_memory.apply(self.conn,'alder',decision,1,self.now,status+':close'))
+            self.assertIsNone(founder_memory.apply(self.conn,'alder',decision,1,self.now,status+':close'))
+        self.assertEqual(self.conn.execute('SELECT count(*) AS n FROM society_goal_events').fetchone()['n'],4)
+        self.assertEqual(self.conn.execute('SELECT count(*) AS n FROM society_posts').fetchone()['n'],0)
+        self.assertEqual(founder_memory.goals_view(self.conn,'birch')['closed'],[])

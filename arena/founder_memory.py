@@ -31,12 +31,12 @@ def notes_view(conn, agent_id):
 
 def goals_view(conn, agent_id):
     rows = conn.execute(f'''WITH latest AS (SELECT DISTINCT ON (goal_key)
-        goal_key,text,status,tick,id FROM society_goal_events WHERE agent_id=%s
+        goal_key,text,status,reason,tick,id FROM society_goal_events WHERE agent_id=%s
         AND created_at >= {eras.SINCE} ORDER BY goal_key,id DESC)
         (SELECT * FROM latest WHERE status='active' ORDER BY id DESC LIMIT 3)
         UNION ALL (SELECT * FROM latest WHERE status<>'active' ORDER BY id DESC LIMIT 3)
         ORDER BY id DESC''',(agent_id,)).fetchall()
-    fields = lambda r: {k:r[k] for k in ('text','status','tick')}
+    fields = lambda r: {k:r[k] for k in ('text','status','reason','tick')}
     return {'current':[fields(r) for r in rows if r['status']=='active'][:3],
             'closed':[fields(r) for r in rows if r['status']!='active'][:3]}
 
@@ -48,6 +48,11 @@ def apply(conn, agent_id, decision, tick, now, event_key):
     # Covers both turns and reflection, with the same per-agent lock as actions.
     from arena import activity_limits
     conn.execute('SELECT pg_advisory_xact_lock(%s,hashtext(%s))',(activity_limits.LOCK_NAMESPACE,agent_id))
+    # Caller binds this operation key to one durable decision. Replaying a closed
+    # goal is a no-op, not a new 'goal_not_active' failure or another event.
+    if conn.execute('SELECT 1 FROM society_goal_events WHERE agent_id=%s AND event_key=%s',
+                    (agent_id,f'{event_key}:0')).fetchone():
+        return None
     current = goals_view(conn,agent_id)['current']
     active = {normalized(r['text']):r['text'] for r in current}
     update = decision.get('goal_update')
@@ -61,11 +66,11 @@ def apply(conn, agent_id, decision, tick, now, event_key):
     desired.update((normalized(text),text) for text in additions)
     if len(desired)>3:
         return 'goal_limit'
-    events = ([] if update is None else [(update['goal'],update['status'])])
-    events += [(text,'active') for text in additions if normalized(text) not in active]
-    for index,(text,status) in enumerate(events):
+    events = ([] if update is None else [(update['goal'],update['status'],update.get('reason'))])
+    events += [(text,'active',None) for text in additions if normalized(text) not in active]
+    for index,(text,status,reason) in enumerate(events):
         conn.execute('''INSERT INTO society_goal_events
-            (agent_id,goal_key,text,status,tick,created_at,event_key) VALUES (%s,%s,%s,%s,%s,%s,%s)
+            (agent_id,goal_key,text,status,reason,tick,created_at,event_key) VALUES (%s,%s,%s,%s,%s,%s,%s,%s)
             ON CONFLICT(agent_id,event_key) DO NOTHING''',
-            (agent_id,hashlib.sha256(normalized(text).encode()).hexdigest(),text,status,tick,now,f'{event_key}:{index}'))
+            (agent_id,hashlib.sha256(normalized(text).encode()).hexdigest(),text,status,reason,tick,now,f'{event_key}:{index}'))
     return None
