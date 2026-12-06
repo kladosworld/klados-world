@@ -52,7 +52,7 @@ class EraTests(InviteCase):
         context=society_life.turn_context(self.conn,V2,'alder')
         self.assertNotIn('CANARY',str(context))
         self.assertEqual(context['public_square'],[])
-        self.assertTrue(all(not any(v for k,v in r.items() if k!='name') for r in context['relationships']))
+        self.assertNotIn('relationships',context)
         self.assertEqual(society_public.public_posts(self.conn,tick),[])
         reflection=society_life.reflection_context(self.conn,V2,'alder',0)
         self.assertNotIn('CANARY',str(reflection))
@@ -62,6 +62,50 @@ class EraTests(InviteCase):
         db.migrate(self.conn);db.migrate(self.conn)
         self.assertEqual(eras.current(self.conn)['id'],2)
         self.assertEqual(self.conn.execute('SELECT count(*) AS n FROM society_eras').fetchone()['n'],1)
+
+    def test_era3_follows_era2_once_with_purpose_v4_and_hides_era2_context(self):
+        selected=self.prepare()
+        relaunch=Mock(version=shared_purpose.RELAUNCH_VERSION)
+        relaunch.fingerprint.return_value=shared_purpose.RELAUNCH_LAYER_SHA256
+        registry={selected.version:selected,relaunch.version:relaunch}
+        mock=patch.object(shared_purpose,'validate_reviewed_registry',return_value=registry)
+        mock.start();self.addCleanup(mock.stop)
+        def start3(apply=True,reference='synthetic-relaunch'):
+            with patch.dict(os.environ,KLADOS_EXTERNAL_AGENTS='off'):
+                return eras.start(self.conn,V2,self.now,purpose=shared_purpose.RELAUNCH_VERSION,
+                                  reference=reference,approved_by='test',apply=apply)
+        # Era 3 only after Era 2.
+        with self.assertRaises(society.SocietyError) as error:start3()
+        self.assertEqual(str(error.exception),'era_order');self.conn.rollback()
+        self.assertTrue(self.start()['changed']);self.conn.commit()
+        self.conn.execute("INSERT INTO society_notes(agent_id,tick,text,created_at) VALUES ('alder',0,'ERA2_NOTE_CANARY',clock_timestamp())")
+        self.conn.commit()
+        self.assertEqual(society_life.notes(self.conn,'alder'),['ERA2_NOTE_CANARY'])
+        tick=society.clock(self.conn)['tick']
+        self.assertTrue(start3(False)['preview']);self.conn.commit()
+        self.assertEqual(eras.current(self.conn)['id'],2)
+        result=start3();self.conn.commit()
+        self.assertEqual((result['era'],result['changed'],result['started_tick']),(3,True,tick))
+        self.assertFalse(start3()['changed']);self.conn.commit()
+        with self.assertRaises(society.SocietyError):start3(reference='different')
+        self.conn.rollback()
+        era=eras.current(self.conn)
+        self.assertEqual((era['id'],era['purpose'],era['purpose_sha256']),
+                         (3,shared_purpose.RELAUNCH_VERSION,shared_purpose.RELAUNCH_LAYER_SHA256))
+        self.assertEqual(society.clock(self.conn)['tick'],tick)
+        self.assertEqual(society_life.notes(self.conn,'alder'),[])
+        self.assertNotIn('CANARY',str(society_life.turn_context(self.conn,V2,'alder')))
+        eras.require_purpose(self.conn,relaunch)
+        with self.assertRaises(society.SocietyError):eras.require_purpose(self.conn,selected)
+        with self.assertRaises(society.SocietyError):eras.require_purpose(self.conn,None)
+        # Era 2 cannot be restarted after Era 3, and an upgrade never resets it.
+        with self.assertRaises(society.SocietyError):self.start()
+        self.conn.rollback()
+        db.migrate(self.conn)
+        self.assertEqual(self.conn.execute('SELECT count(*) AS n FROM society_eras').fetchone()['n'],2)
+        with self.assertRaises(Exception):
+            self.conn.execute("INSERT INTO society_eras(id,started_at,started_tick,purpose,purpose_sha256,reference,approved_by) VALUES (4,now(),1,'building-a-society-v4',repeat('a',64),'r','a')")
+        self.conn.rollback()
 
     def test_migration_addition_is_empty_and_implicit_era1_preserves_existing_data(self):
         self.conn.execute("INSERT INTO society_notes(agent_id,tick,text,created_at) VALUES ('alder',0,'ERA1_NOTE',%s)",(self.now,))

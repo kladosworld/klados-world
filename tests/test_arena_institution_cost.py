@@ -49,7 +49,7 @@ class ContextTests(unittest.TestCase):
         self.assertTrue(all('LIMIT' in q for q, _ in conn.queries if 'society_clock' not in q))
         self.assertTrue(all(q.lstrip().startswith('SELECT') for q, _ in conn.queries))
 
-    def test_prompt_is_additive_v6_format_stays_pending(self):
+    def test_prompt_is_additive_v7_format_only_in_the_batch_envelope(self):
         context = {'state_version': 2, 'you': {'name':'Alder','strategy':'Unchanged'},
                    'institutions': institution_context.build(SyntheticContext(), 'alder',20)}
         before = copy.deepcopy(context)
@@ -58,8 +58,10 @@ class ContextTests(unittest.TestCase):
         self.assertNotIn(prompts.INSTITUTION_FORMAT, system)
         self.assertIn('My private reasoning.', messages[0]['content'])
         self.assertEqual(context,before)
-        with patch.object(prompts.constitution,'VERSION',7):
-            self.assertIn(prompts.INSTITUTION_FORMAT,prompts.turn(context)[0])
+        self.assertEqual(prompts.constitution.VERSION, 7)
+        self.assertIn(prompts.INSTITUTION_FORMAT, prompts.turn(dict(context, activity_settings={}))[0])
+        with patch.object(prompts.constitution,'VERSION',6):
+            self.assertNotIn(prompts.INSTITUTION_FORMAT,prompts.turn(dict(context, activity_settings={}))[0])
         self.assertIn(prompts.INSTITUTION_GUIDANCE,prompts.reflection(context)[0])
 
     def test_synthetic_cost_report_is_not_a_600_token_activation_gate(self):
