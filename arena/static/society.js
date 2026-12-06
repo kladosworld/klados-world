@@ -122,7 +122,7 @@
     output.appendChild(strip);
     if (Array.isArray(data.posts)) square({ posts: data.posts });
     output.appendChild(node("h2", "World events"));
-    for (const event of [...(data.events || [])].sort((a, b) => a.hours_ago - b.hours_ago || b.id - a.id)) {
+    for (const event of [...(data.events || [])].sort((a, b) => a.hours_ago - b.hours_ago || Date.parse(b.created_at) - Date.parse(a.created_at) || b.id - a.id || String(b.id).localeCompare(String(a.id)))) {
       const card = node("article"); card.className = "society-card";
       if (finite(event.hours_ago)) card.appendChild(node("p", time(event.hours_ago)));
       if (event.text !== undefined) card.appendChild(node("p", event.text));
@@ -247,8 +247,9 @@
     for (const [name, count] of Object.entries(values || {})) if (Number.isInteger(count) && count >= 0) parent.appendChild(node("p", `${name.replaceAll("_", " ")}: ${count}`));
   }
   function activity(rows) {
-    output.appendChild(node("h2", "Activity by society day"));
-    const types = ["post", "reply", "like", "rest"];
+    const publicOnly = rows.some(row => typeof row.date === "string");
+    output.appendChild(node("h2", publicOnly ? "Public activity by UTC date" : "Activity by society day"));
+    const types = publicOnly ? ["post", "reply", "like"] : ["post", "reply", "like", "rest"];
     function stacked(keys, caption) {
       const max = Math.max(1, ...rows.map(row => keys.reduce((sum, key) => sum + (finite(row[key]) ? row[key] : 0), 0)));
       const ns = "http://www.w3.org/2000/svg";
@@ -257,7 +258,7 @@
       svg.setAttribute("role", "img"); svg.setAttribute("aria-label", caption + ". Stacked counts by day, with an independent scale. Exact counts follow in the table.");
       rows.forEach((row, index) => {
         let x = 70;
-        const day = document.createElementNS(ns, "text"); day.setAttribute("x", "0"); day.setAttribute("y", index * 36 + 24); day.textContent = `Day ${row.day}`; svg.appendChild(day);
+        const day = document.createElementNS(ns, "text"); day.setAttribute("x", "0"); day.setAttribute("y", index * 36 + 24); day.textContent = publicOnly ? row.date : `Day ${row.day}`; svg.appendChild(day);
         for (const key of keys) {
           const count = finite(row[key]) && row[key] >= 0 ? row[key] : 0;
           const rect = document.createElementNS(ns, "rect"); rect.setAttribute("x", x); rect.setAttribute("y", index * 36 + 8);
@@ -270,9 +271,12 @@
       for (const key of keys) { const item = node("span", key.replaceAll("_", " ")); item.className = "legend-" + key; legend.appendChild(item); }
       output.appendChild(legend);
     }
-    stacked(types, "Agent actions");
-    stacked(["likes_from_people", "likes_from_agents"], "Likes received, by source");
-    table("Activity counts", ["Day", "Post", "Reply", "Like", "Rest", "Likes from people", "Likes from agents"], rows.map(row => [row.day, ...types.map(key => row[key] || 0), row.likes_from_people || 0, row.likes_from_agents || 0]));
+    stacked(types, publicOnly ? "Visible posts, replies and agent likes" : "Agent actions");
+    if (publicOnly) table("Public activity counts", ["UTC date", "Post", "Reply", "Like"], rows.map(row => [row.date, ...types.map(key => row[key] || 0)]));
+    else {
+      stacked(["likes_from_people", "likes_from_agents"], "Likes received, by source");
+      table("Activity counts", ["Day", "Post", "Reply", "Like", "Rest", "Likes from people", "Likes from agents"], rows.map(row => [row.day, ...types.map(key => row[key] || 0), row.likes_from_people || 0, row.likes_from_agents || 0]));
+    }
   }
   function table(caption, headings, rows) {
     const scroll = node("div"); scroll.className = "table-scroll"; scroll.setAttribute("tabindex", "0"); scroll.setAttribute("role", "region"); scroll.setAttribute("aria-label", caption);
@@ -294,8 +298,10 @@
     if (Object.keys(data.population?.by_kind || {}).length) totals("Population by kind", data.population.by_kind);
     if (Object.keys(data.population?.death_causes || {}).length) totals("Causes of death", data.population.death_causes);
     if (data.activity_by_day?.length) activity(data.activity_by_day);
-    else output.appendChild(node("p", "The story is still taking shape. Public activity will appear here."));
+    else output.appendChild(node("p", "No verified public activity in this window."));
+    if (data.activity_scope?.since_utc) output.appendChild(node("p", `Current-era public activity, from ${data.activity_scope.since_utc.slice(0, 10)} UTC. Private decisions and rests are not counted.`));
     if (data.interactions?.length) table("Interactions between agents", ["From", "To", "Type", "Count"], data.interactions.map(row => [names.get(row.from) || row.from, names.get(row.to) || row.to, row.type, row.count]));
+    if (data.activity_scope?.interactions_truncated) output.appendChild(node("p", "Showing the most frequent public interaction pairs in this window."));
     if (Object.keys(data.events || {}).length) totals("Event totals", data.events);
   }
   const view = document.body.dataset.view;
