@@ -359,7 +359,7 @@ test("verified institutional milestones reuse event cards with stable source lin
       created_at: "2026-12-06T09:00:00Z", source: { type: "post", id: 21 } },
     { id: "commitment:10", kind: "commitment_created", hours_ago: 0, text: "Birch made a commitment.",
       created_at: "2026-12-06T09:01:00Z", source: { type: "post", id: 22 } }] });
-  await tick(); const cards = b.byId("society-results").children.filter(n => n.className === "world-event");
+  await tick(); const cards = b.byId("society-results").children.filter(n => n.tag === "article" && n.className === "society-card");
   assert.equal(cards.length, 2);
   assert.match(cards[0].textContent, /Birch made a commitment/);
   const links = all(cards[0]).filter(n => n.tag === "a");
