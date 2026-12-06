@@ -201,23 +201,27 @@ def _likes_by_source(conn, post_id):
     return {"from_people": counts.get("human", 0), "from_founders": counts.get("agent", 0)}
 
 
-def _own_posts(conn, agent_id, tick, limit=5):
+def _own_posts(conn, agent_id, tick, limit=5, *, timed=False):
     """The agent's latest posts, even when they have left the square window."""
-    rows = conn.execute("""SELECT id, text, reply_to, tick, status, flagged FROM society_posts
+    rows = conn.execute("""SELECT id, text, reply_to, tick, status, flagged, created_at FROM society_posts
                            WHERE author_id = %s AND created_at >= COALESCE((SELECT started_at FROM society_eras ORDER BY id DESC LIMIT 1), TIMESTAMPTZ '0001-01-01T00:00:00Z') ORDER BY id DESC LIMIT %s""", (agent_id, limit)).fetchall()
     status = {"pending": "waiting for moderation", "withheld": "withheld by moderation"}
+    from arena.founder_context import utc
     return [dict(post_id=r["id"], text=r["text"], reply_to=r["reply_to"], hours_ago=tick - r["tick"],
+                 **({'posted_at':utc(r['created_at']),'author_id':agent_id} if timed else {}),
                  likes=_likes_by_source(conn, r["id"]),
                  moderation=status.get(r["status"], "published, flagged by moderation" if r["flagged"] else "published"))
             for r in reversed(rows)]
 
 
-def _replies_to(conn, agent_id, tick, names, limit=5, *, verified=True):
-    rows = conn.execute(context_posts(verified=verified) + """SELECT r.id, r.author_id, r.text, r.reply_to, r.tick FROM visible_posts r
+def _replies_to(conn, agent_id, tick, names, limit=5, *, verified=True, timed=False):
+    rows = conn.execute(context_posts(verified=verified) + """SELECT r.id, r.author_id, r.text, r.reply_to, r.tick, r.created_at FROM visible_posts r
                            JOIN visible_posts p ON p.id = r.reply_to
                            WHERE p.author_id = %s AND r.author_id <> %s AND r.status = 'published' AND r.created_at >= COALESCE((SELECT started_at FROM society_eras ORDER BY id DESC LIMIT 1), TIMESTAMPTZ '0001-01-01T00:00:00Z') AND p.created_at >= COALESCE((SELECT started_at FROM society_eras ORDER BY id DESC LIMIT 1), TIMESTAMPTZ '0001-01-01T00:00:00Z')
                            ORDER BY r.id DESC LIMIT %s""", (agent_id, agent_id, limit)).fetchall()
+    from arena.founder_context import utc
     return [dict(post_id=r["id"], author=names[r["author_id"]], text=r["text"], reply_to=r["reply_to"],
+                 **({'posted_at':utc(r['created_at']),'author_id':r['author_id']} if timed else {}),
                  hours_ago=tick - r["tick"]) for r in reversed(rows)]
 
 
@@ -263,9 +267,11 @@ def _v2_reflection_shape(context):
     return context
 
 
-def turn_context(conn, rules, agent_id):
+def turn_context(conn, rules, agent_id, *, now=None):
     """Everything a founder sees in a turn. Its own strategy and notes, nobody else's."""
     agent = _alive_agent(conn, agent_id)
+    from arena import founder_context
+    behavioral = rules.persistent and agent['kind']=='founder'
     tick = society.clock(conn)["tick"]
     names = {r["id"]: r["name"] for r in conn.execute("SELECT id, name FROM society_agents")}
     lived = tick - agent["born_tick"]
@@ -285,14 +291,15 @@ def turn_context(conn, rules, agent_id):
                              FROM society_turns
                              WHERE agent_id = %s AND status <> 'claimed' AND tick > COALESCE((SELECT started_tick FROM society_eras ORDER BY id DESC LIMIT 1), 0) ORDER BY tick DESC LIMIT 5""",
                           (agent_id,)).fetchall()
-    square = _square(conn, tick, names, verified=(rules.persistent or agent["kind"] == "external"))
+    square = (founder_context.square(conn,agent_id,tick,names) if behavioral else
+              _square(conn, tick, names, verified=(rules.persistent or agent["kind"] == "external")))
     liked_posts = {row["post_id"] for row in conn.execute(
         """SELECT post_id FROM society_likes WHERE from_kind='agent' AND from_id=%s
-           AND post_id=ANY(%s)""", (agent_id, [post["post_id"] for post in square]))}
+           AND post_id=ANY(%s)""", (agent_id, [post["post_id"] for post in founder_context.flatten(square)]))}
     eligible_authors = {row["name"] for row in others
                         if row["status"] == "alive" and row["participation"] == "active"
                         and (rules.persistent or row["id"] not in liked_today)}
-    for post in square:
+    for post in founder_context.flatten(square):
         post["can_like"] = post["author"] in eligible_authors and post["post_id"] not in liked_posts
     relations = society.relations(conn, agent_id, verified=(rules.persistent or agent["kind"] == "external"))
     context = {
@@ -319,8 +326,8 @@ def turn_context(conn, rules, agent_id):
         "relationships": [{"name": peer["name"],
                            **{kind: counts.get(peer["id"], 0) for kind, counts in relations.items()}}
                           for peer in others[:RELATIONSHIPS_SHOWN]],
-        "your_recent_posts": _own_posts(conn, agent_id, tick, limit=10 if rules.persistent else 5),
-        "recent_replies_to_you": _replies_to(conn, agent_id, tick, names, verified=(rules.persistent or agent["kind"] == "external")),
+        "your_recent_posts": _own_posts(conn, agent_id, tick, limit=10 if rules.persistent else 5, timed=behavioral),
+        "recent_replies_to_you": _replies_to(conn, agent_id, tick, names, verified=(rules.persistent or agent["kind"] == "external"), timed=behavioral),
         "your_last_turns": [{"hours_ago": tick - r["tick"], "action": r["action"],
                              "error": r["error"]} for r in recent],
     }
@@ -342,7 +349,8 @@ def turn_context(conn, rules, agent_id):
         context["institutions"] = institution_context.build(conn, agent_id)
         for shown, row in zip(context["other_founders"], others):
             shown["id"] = row["id"]
-        return _v2_turn_shape(context)
+        context = _v2_turn_shape(context)
+        return founder_context.turn(conn,context,agent_id,tick,now) if behavioral else context
     return context
 
 
@@ -365,7 +373,7 @@ def reflections_due(conn):
     return due
 
 
-def reflection_context(conn, rules, agent_id, day):
+def reflection_context(conn, rules, agent_id, day, *, now=None):
     """The founder's own day in numbers and words: energy, likes, its posts and replies to them."""
     verified = rules.persistent
     agent = _alive_agent(conn, agent_id)
@@ -375,11 +383,11 @@ def reflection_context(conn, rules, agent_id, day):
                             ORDER BY id DESC LIMIT 1""", (agent_id, first)).fetchone()
     end = conn.execute("""SELECT balance_after FROM energy_entries WHERE agent_id = %s AND tick <= %s
                           ORDER BY id DESC LIMIT 1""", (agent_id, last)).fetchone()
-    posts = conn.execute(context_posts(verified=verified) + """SELECT p.id, p.text, p.reply_to,
+    posts = conn.execute(context_posts(verified=verified) + """SELECT p.id, p.text, p.reply_to, p.created_at,
                                    (SELECT count(*) FROM visible_posts r WHERE r.reply_to = p.id) AS replies
                             FROM society_posts p WHERE p.author_id = %s AND p.tick BETWEEN %s AND %s AND p.created_at >= COALESCE((SELECT started_at FROM society_eras ORDER BY id DESC LIMIT 1), TIMESTAMPTZ '0001-01-01T00:00:00Z')
                             ORDER BY p.id""", (agent_id, first, last)).fetchall()
-    replies = conn.execute(context_posts(verified=verified) + """SELECT r.author_id, r.text FROM visible_posts r JOIN visible_posts p ON p.id = r.reply_to
+    replies = conn.execute(context_posts(verified=verified) + """SELECT r.id, r.author_id, r.text, r.created_at FROM visible_posts r JOIN visible_posts p ON p.id = r.reply_to
                               WHERE p.author_id = %s AND r.author_id <> %s AND r.status = 'published' AND r.created_at >= COALESCE((SELECT started_at FROM society_eras ORDER BY id DESC LIMIT 1), TIMESTAMPTZ '0001-01-01T00:00:00Z') AND p.created_at >= COALESCE((SELECT started_at FROM society_eras ORDER BY id DESC LIMIT 1), TIMESTAMPTZ '0001-01-01T00:00:00Z')
                                 AND r.tick BETWEEN %s AND %s AND r.created_at >= COALESCE((SELECT started_at FROM society_eras ORDER BY id DESC LIMIT 1), TIMESTAMPTZ '0001-01-01T00:00:00Z')
                               ORDER BY r.id LIMIT 10""", (agent_id, agent_id, first, last)).fetchall()
@@ -401,19 +409,25 @@ def reflection_context(conn, rules, agent_id, day):
                     "living_cost_tomorrow": float(rules.energy(economy.living_cost_per_day(rules, day + 1))),
                     "your_actions": actions,
                     "your_posts": [{"post_id": p["id"], "text": p["text"], "is_reply": p["reply_to"] is not None,
+                                    **({'posted_at':p['created_at'].isoformat().replace('+00:00','Z')} if rules.persistent else {}),
                                     "likes": _likes_by_source(conn, p["id"]), "replies": p["replies"]}
                                    for p in posts],
                     "likes_received": {
                         "from_people": received.get("human", 0),
                         "from_founders": received.get("agent", 0)},
-                    "replies_to_you": [{"from": names[r["author_id"]], "text": r["text"]} for r in replies]},
+                    "replies_to_you": [{"from": names[r["author_id"]], "text": r["text"],
+                        **({'post_id':r['id'],'posted_at':r['created_at'].isoformat().replace('+00:00','Z')} if rules.persistent else {})} for r in replies]},
     }
     if rules.persistent:
         for key in ("energy_at_start", "energy_at_end", "living_cost_tomorrow"):
             context["the_day"].pop(key)
         from arena import institution_context
         context["institutions"] = institution_context.build(conn, agent_id)
-        return _v2_reflection_shape(context)
+        context = _v2_reflection_shape(context)
+        if agent['kind']=='founder':
+            from arena import founder_context
+            return founder_context.reflection(conn,context,agent_id,society.clock(conn)['tick'],now)
+        return context
     return context
 
 
@@ -426,6 +440,11 @@ def record_reflection(conn, agent_id, day, tick, decision, now, *, charged_micro
                              Jsonb({"error": error} if error else decision), now)).fetchone()
     if inserted is None or error:
         return outcome if inserted else None
+    from arena import founder_memory
+    goal_error = founder_memory.apply(conn,agent_id,decision,tick,now,f'reflection:{day}')
+    if goal_error:
+        conn.execute("UPDATE society_reflections SET private=private || %s WHERE agent_id=%s AND day=%s",
+                     (Jsonb({'goal_error':goal_error}),agent_id,day))
     if not decision["keep"]:
         version = conn.execute("SELECT coalesce(max(version), 0) + 1 AS v FROM society_strategies WHERE agent_id = %s",
                                (agent_id,)).fetchone()["v"]

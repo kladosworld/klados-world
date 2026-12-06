@@ -69,6 +69,25 @@ def _text(value, limit, code, *, required=True):
     return value or None
 
 
+def _private_metadata(reply, fields=('note', 'reason')):
+    """Optional private prose cannot invalidate a public decision. No raw diagnostics."""
+    result = {}
+    diagnostics = []
+    for key in fields:
+        value = reply.get(key)
+        limit = MAX_NOTE if key == 'note' else MAX_REASON
+        # Check controls before stripping: do not silently sanitize forbidden bytes.
+        if value is not None and (not isinstance(value, str) or
+                                  len(value.strip()) > limit or CONTROL.search(value)):
+            result[key] = None
+            diagnostics.append('optional_' + key + '_discarded')
+        else:
+            result[key] = _text(value, limit, key, required=False)
+    if diagnostics:
+        result['metadata_diagnostics'] = diagnostics  # At most two fixed codes, private only.
+    return result
+
+
 def _post_id(value):
     if isinstance(value, bool) or not isinstance(value, int) or value < 1:
         raise DecisionError("post_id")
@@ -85,9 +104,7 @@ def parse_turn(text):
     action = reply["action"]
     if action not in ACTIONS:
         raise DecisionError("unknown_action")
-    decision = {"action": action,
-                "note": _text(reply.get("note"), MAX_NOTE, "note", required=False),
-                "reason": _text(reply.get("reason"), MAX_REASON, "reason", required=False)}
+    decision = {"action": action, **_private_metadata(reply)}
     if action in ("post", "reply"):
         decision["text"] = _text(reply.get("text"), MAX_POST, "text")
     elif "text" in reply and reply["text"] not in (None, ""):
@@ -114,11 +131,11 @@ def parse_batch(text, maximum=9):
     if 'action' in reply:
         action = parse_turn(text)
         if action['action'] == 'rest':
-            return {'actions': [], 'note': action.get('note'), 'reason': action.get('reason')}
+            return {'actions': [], **{k: v for k, v in action.items() if k != 'action'}}
         if maximum < 1:
             raise DecisionError('schema')
         return {'actions': [action], 'note': None, 'reason': None}
-    if (set(reply) - {'actions', 'note', 'reason'} or 'actions' not in reply
+    if (set(reply) - {'actions', 'note', 'reason', 'goals', 'goal_update'} or 'actions' not in reply
             or not isinstance(reply['actions'], list) or len(reply['actions']) > maximum):
         raise DecisionError('schema')
     actions = []
@@ -130,9 +147,7 @@ def parse_batch(text, maximum=9):
             actions.append(parse_turn(json.dumps(item)))
         except DecisionError as error:
             actions.append({'action': 'rest', 'invalid': error.code})
-    return {'actions': actions,
-            'note': _text(reply.get('note'), MAX_NOTE, 'note', required=False),
-            'reason': _text(reply.get('reason'), MAX_REASON, 'reason', required=False)}
+    return {'actions': actions, **_goal_fields(reply), **_private_metadata(reply)}
 
 
 def _count(value, low, high, code):
@@ -272,13 +287,34 @@ def validate_institution(reply):
 
 def parse_reflection(text):
     reply = _json(text)
-    if "keep" not in reply or set(reply) - {"keep", "strategy", "reason", "note"} or type(reply["keep"]) is not bool:
+    if "keep" not in reply or set(reply) - {"keep", "strategy", "reason", "note", "goals", "goal_update"} or type(reply["keep"]) is not bool:
         raise DecisionError("schema")
-    result = {"keep": reply["keep"], "note": _text(reply.get("note"), MAX_NOTE, "note", required=False)}
+    result = {"keep": reply["keep"], **_private_metadata(reply, ("note",) if reply["keep"] else ("note", "reason")), **_goal_fields(reply)}
     if reply["keep"]:
         if reply.get("strategy") not in (None, ""):
             raise DecisionError("schema")
         return result
     result["strategy"] = _text(reply.get("strategy"), MAX_STRATEGY, "strategy")
-    result["reason"] = _text(reply.get("reason"), MAX_REASON, "reason", required=False)
+    return result
+
+
+def _goal_fields(reply):
+    result = {}
+    if 'goals' in reply:
+        items = reply['goals']
+        if not isinstance(items,list) or len(items)>3:
+            raise DecisionError('goals')
+        items = [_text(v,200,'goals') for v in items]
+        if len({' '.join(v.casefold().split()) for v in items})!=len(items):
+            raise DecisionError('goals')
+        result['goals'] = items
+    if 'goal_update' in reply:
+        update = reply['goal_update']
+        if not isinstance(update,dict) or set(update)!={'goal','status'}:
+            raise DecisionError('goal_update')
+        if update['status'] not in ('completed','abandoned','inconclusive'):
+            raise DecisionError('goal_update')
+        result['goal_update'] = {'goal':_text(update['goal'],200,'goal_update'),'status':update['status']}
+        if any(' '.join(v.casefold().split())==' '.join(result['goal_update']['goal'].casefold().split()) for v in result.get('goals',[])):
+            raise DecisionError('goal_update')
     return result
