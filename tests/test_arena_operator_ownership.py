@@ -1,7 +1,13 @@
 """Synthetic non-X ownership uses existing invite/auth/owner uniqueness controls."""
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import redirect_stderr, redirect_stdout
+import io
+import json
 from unittest.mock import patch
 
+from psycopg import sql
+
+from arena import db
 from arena import administration, external_agents as external, owner_attestation, society
 from tee_arena.society import rules
 from tests.test_arena_external_agents import InviteCase
@@ -111,3 +117,47 @@ class OperatorOwnershipTests(InviteCase):
                         'operator:user\n', 'x:bad/handle', None):
             with self.assertRaises(ValueError):
                 owner_attestation.owner_key(invalid)
+
+    def test_operator_recovery_cli_uses_existing_claim_and_token_generation_cas(self):
+        from arena import runtime
+        from tests.arena_support import DSN
+        registered = self.invited()
+        binding = self.attest(registered)
+        digest = self.conn.execute('SELECT token_digest FROM agent_tokens WHERE agent_id=%s',
+                                   (registered['id'],)).fetchone()['token_digest']
+        self.conn.commit()
+        connect = db.connect
+        def isolated(_dsn):
+            conn = connect(DSN)
+            conn.execute(sql.SQL('SET search_path TO {}').format(sql.Identifier(self.schema)))
+            return conn
+        arguments = ['agent', 'recover-token', '--id', registered['id'], '--claim-id', str(binding['id']),
+                     '--expected-token-digest', digest, '--operator', 'test',
+                     '--reference', 'synthetic fresh ownership', '--attest', '--yes']
+        output, error = io.StringIO(), io.StringIO()
+        with (patch.dict('os.environ', ARENA_DATABASE_URL='synthetic-local-test'),
+              patch.object(runtime.db, 'connect', side_effect=isolated),
+              redirect_stdout(output), redirect_stderr(error)):
+            self.assertEqual(runtime.main(arguments), 0)
+        recovered = json.loads(output.getvalue())
+        self.assertNotEqual(recovered['token'], registered['token'])
+        self.assertEqual(error.getvalue(), '')
+        self.assertEqual(self.client.get('/api/agents/me', headers=self.headers(registered)).status_code, 401)
+        self.assertEqual(self.client.get('/api/agents/me', headers=self.headers(recovered)).status_code, 200)
+        replay_output, replay_error = io.StringIO(), io.StringIO()
+        with (patch.dict('os.environ', ARENA_DATABASE_URL='synthetic-local-test'),
+              patch.object(runtime.db, 'connect', side_effect=isolated),
+              redirect_stdout(replay_output), redirect_stderr(replay_error)):
+            self.assertEqual(runtime.main(arguments), 1)
+        self.assertEqual(replay_output.getvalue(), '')
+        self.assertNotIn(recovered['token'], replay_error.getvalue())
+        self.assertEqual(self.conn.execute("SELECT count(*) AS n FROM society_events WHERE kind='external_credential_recovered'").fetchone()['n'], 1)
+
+    def test_operator_binding_prevents_later_x_verification_for_same_owner(self):
+        first, second = self.invited('First'), self.invited('Second')
+        self.attest(first, 'x:knownowner')
+        claim = external.issue_owner_claim(self.conn, second['id'], {'handle': 'KnownOwner'}, self.now)
+        with self.assertRaises(ValueError), self.conn.transaction():
+            external.verify_owner(self.conn, second['id'], challenge=claim['challenge'],
+                                  post_url='https://x.com/knownowner/status/123', reference='synthetic',
+                                  approved_by='test', attest=True, now=self.now)

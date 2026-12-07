@@ -146,7 +146,7 @@ class Worker:
             return None
         self.conn.commit()  # the turn is spent even if everything below fails
         try:
-            context = society_life.turn_context(self.conn, self.rules, agent_id)
+            context = society_life.turn_context(self.conn, self.rules, agent_id, now=self.now())
             settings = activity_settings.effective(self.conn, tick) if self.rules.persistent else None
             if settings is not None:
                 context['activity_settings'] = settings
@@ -406,7 +406,7 @@ class Worker:
         if not administration.is_active(self.conn, agent_id, lock=True):
             return None
         try:
-            context = society_life.reflection_context(self.conn, self.rules, agent_id, day)
+            context = society_life.reflection_context(self.conn, self.rules, agent_id, day, now=self.now())
         except society.SocietyError:
             return None
         system, messages = prompts.reflection(context, purpose=self.purpose)

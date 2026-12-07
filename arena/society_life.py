@@ -364,6 +364,11 @@ def turn_context(conn, rules, agent_id, *, now=None):
         for shown, row in zip(context["other_founders"], others):
             shown["id"] = row["id"]
         context = _v2_turn_shape(context)
+        from arena import spam_control
+        feedback = spam_control.feedback(conn, agent_id, now or conn.execute(
+            'SELECT statement_timestamp() AS now').fetchone()['now'])
+        if feedback is not None:
+            context['you']['spam_control'] = feedback
         return founder_context.turn(conn,context,agent_id,tick,now) if behavioral else context
     return context
 

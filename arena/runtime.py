@@ -16,8 +16,8 @@ def main(argv=None):
     parser.add_argument('command', choices=['bootstrap', 'demo', 'status', 'audit', 'pause',
                                           'resume', 'emergency', 'clear-stop', 'worker-health',
                                           'review', 'show', 'decide', 'invite', 'agent',
-                                          'refresh-founders-v2', 'refresh-founders-v3', 'budget', 'cap', 'era', 'limits', 'founders'])
-    parser.add_argument('operation', nargs='?', choices=['status', 'create', 'list', 'revoke', 'suspend', 'show', 'set', 'raise', 'lower', 'open', 'profiles', 'approve-profile', 'reject-profile', 'start', 'history', 'revert', 'administrative-state', 'verify-owner', 'attest-owner', 'retire'])
+                                          'refresh-founders-v2', 'refresh-founders-v3', 'budget', 'cap', 'era', 'limits', 'founders', 'spam'])
+    parser.add_argument('operation', nargs='?', choices=['status', 'create', 'list', 'revoke', 'suspend', 'show', 'set', 'raise', 'lower', 'open', 'profiles', 'approve-profile', 'reject-profile', 'start', 'history', 'revert', 'administrative-state', 'verify-owner', 'attest-owner', 'recover-token', 'retire'])
     for name in ('post', 'reply', 'like', 'max-actions', 'expected-version', 'version'):
         parser.add_argument('--' + name, type=int)
     parser.add_argument('--id', dest='identifier')
@@ -27,6 +27,8 @@ def main(argv=None):
     parser.add_argument('--challenge')
     parser.add_argument('--post-url')
     parser.add_argument('--owner-id')
+    parser.add_argument('--claim-id', type=int)
+    parser.add_argument('--expected-token-digest')
     parser.add_argument('--attest', action='store_true')
     parser.add_argument('--ledger', default='/data/ledger.json')
     parser.add_argument('--cap-usd', default='1.00')
@@ -83,7 +85,12 @@ def main(argv=None):
         rules = rules_module.load(os.environ.get('KLADOS_RULES') or rules_module.DEFAULT_PATH)
         with db.connect(os.environ['ARENA_DATABASE_URL']) as conn:
             now = datetime.now(timezone.utc)
-            if args.command == 'founders':
+            if args.command == 'spam':
+                from arena import spam_control
+                if args.operation != 'list' or not args.identifier:
+                    raise ValueError('spam list requires --id')
+                result = {'events': spam_control.history(conn, args.identifier)}
+            elif args.command == 'founders':
                 from arena import founder_status
                 if args.operation == 'status':
                     status = founder_status.status(conn)
@@ -130,6 +137,12 @@ def main(argv=None):
                     result = administration.change(conn, now, target_state=args.state,
                         identifier=args.identifier, all_founders=args.all_founders,
                         reference=args.reference, approved_by=args.operator, apply=args.yes)
+                elif args.command == 'agent' and args.operation == 'recover-token':
+                    if not args.yes or not args.identifier:
+                        raise ValueError('Credential recovery requires --id and --yes')
+                    result = external_agents.recover_token(conn, args.identifier,
+                        verified_claim_id=args.claim_id, expected_token_digest=args.expected_token_digest,
+                        reference=args.reference, approved_by=args.operator, attest=args.attest, now=now)
                 elif args.command == 'agent' and args.operation == 'attest-owner':
                     from arena import owner_attestation
                     result = owner_attestation.verify(conn, args.identifier, owner_id=args.owner_id,
