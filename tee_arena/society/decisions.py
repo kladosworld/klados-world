@@ -135,7 +135,7 @@ def parse_batch(text, maximum=9):
         if maximum < 1:
             raise DecisionError('schema')
         return {'actions': [action], 'note': None, 'reason': None}
-    if (set(reply) - {'actions', 'note', 'reason', 'goals', 'goal_update'} or 'actions' not in reply
+    if (set(reply) - {'actions', 'note', 'reason', 'goals', 'goal_update', 'recall'} or 'actions' not in reply
             or not isinstance(reply['actions'], list) or len(reply['actions']) > maximum):
         raise DecisionError('schema')
     actions = []
@@ -147,7 +147,27 @@ def parse_batch(text, maximum=9):
             actions.append(parse_turn(json.dumps(item)))
         except DecisionError as error:
             actions.append({'action': 'rest', 'invalid': error.code})
-    return {'actions': actions, **_goal_fields(reply), **_private_metadata(reply)}
+    result = {'actions': actions, **_goal_fields(reply), **_private_metadata(reply)}
+    if 'recall' in reply:
+        request = recall_request(reply['recall'])
+        if request is not None:
+            result['recall'] = request
+        else:
+            result.setdefault('metadata_diagnostics', []).append('optional_recall_discarded')
+    return result
+
+
+def recall_request(value):
+    """A private read preference, never an action, actor claim or executable query."""
+    if (not isinstance(value, dict) or set(value) != {'scope', 'query'}
+            or value.get('scope') not in ('memory', 'world')):
+        return None
+    query = value.get('query')
+    if (not isinstance(query, str) or not 1 <= len(query) <= 120
+            or CONTROL.search(query) or not re.search(r'\w', query)
+            or len(re.findall(r'\w+', query)) > 12):
+        return None
+    return {'scope': value['scope'], 'query': query.strip()}
 
 
 def _count(value, low, high, code):
