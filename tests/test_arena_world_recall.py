@@ -1,10 +1,18 @@
 """Synthetic existing history; never reads the live DB or calls a provider."""
 import json
+import os
 from datetime import timedelta
 from pathlib import Path
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+from psycopg.errors import QueryCanceled
 
 from arena import activity_settings, founder_batch, scheduler, society, society_life, worker, world_recall
+from arena.app import create_app
 from arena.mock_provider import MockProvider
 from tee_arena import gateway, ledger
 from tee_arena.society import constitution, decisions, prompts, rules
@@ -182,6 +190,8 @@ class RecallTests(InviteCase):
             self.assertIsNone(alder[0]['recall']['result'])
             self.assertEqual(alder[1]['recall']['result']['items'][0]['text'],'A lantern sketch worth remembering')
             self.assertTrue(all(s['recall']['result'] is None for s in captures if s['you']['id']!='alder'))
+            evidence=self.conn.execute("SELECT private->'recall' AS counts FROM society_turns WHERE agent_id='alder' AND tick=2").fetchone()['counts']
+            self.assertEqual(evidence,{'scope':'memory','results':1,'status':'delivered'})
             self.assertEqual(book.totals(),{'charged':0,'reserved':0})
             self.assertFalse(society.clock(self.conn)['paused'])
 
@@ -235,3 +245,165 @@ class RecallTests(InviteCase):
             response=self.client.get(path)
             self.assertEqual(response.status_code,200)
             self.assertNotIn('PRIVATE_RECALL_CANARY',response.text)
+
+    def test_external_api_is_discoverable_self_only_authenticated_and_nonmutating(self):
+        agent=self.register().json()
+        self.note(agent['id'],'PRIVATE_EXTERNAL lantern sketch')
+        self.note('alder','PRIVATE_FOUNDER lantern sketch')
+        public=self.post('Lantern exhibition open to the world')
+        self.conn.commit()
+        headers=self.headers(agent)
+        with TestClient(create_app(connection_factory=self.connection,now=lambda:self.now)) as client:
+            with patch.dict(os.environ,KLADOS_RULES=str(rules.DEFAULT_PATH)):
+                cap=client.get('/api/agents/me/state',headers=headers).json()['capabilities']['recall']
+            self.assertEqual(cap['path'],'/api/agents/me/recall')
+            self.assertEqual(cap['scopes'],['memory','world'])
+            self.assertEqual(client.post(cap['path'],json={'scope':'world','query':'lantern'}).status_code,401)
+            # Deliberately no Idempotency-Key: this is a read, not a mutation.
+            own=client.post(cap['path'],headers=headers,json={'scope':'memory','query':'lantern'})
+            self.assertEqual(own.status_code,200)
+            self.assertEqual([r['text'] for r in own.json()['items']],['PRIVATE_EXTERNAL lantern sketch'])
+            self.assertNotIn('PRIVATE_FOUNDER',own.text)
+            read=client.post(cap['path'],headers=headers,json={'scope':'world','query':'lantern'})
+            self.assertEqual([r['record_id'] for r in read.json()['items']],[public])
+            self.assertEqual(read.json()['items'][0]['author_name'],'Birch')
+            self.assertEqual(client.post(cap['path'],headers=headers,json={'scope':'memory','query':'lantern','agent_id':'alder'}).status_code,400)
+            self.conn.execute("UPDATE society_posts SET status='withheld' WHERE id=%s",(public,))
+            self.conn.commit()
+            repeated=client.post(cap['path'],headers=headers,json={'scope':'world','query':'lantern'})
+            self.assertEqual(repeated.status_code,200)
+            self.assertEqual(repeated.json()['items'],[])
+        receipts=list(self.conn.execute("SELECT * FROM society_mutation_receipts WHERE endpoint LIKE '%%/recall'"))
+        self.assertEqual(receipts,[])
+        audit=list(self.conn.execute("SELECT data FROM society_events WHERE kind='world_recall_read'"))
+        self.assertEqual(len(audit),3)
+        self.assertTrue(all(set(r['data'])=={'scope','results','scanned'} for r in audit))
+        for path in ('/api/society/feed','/api/society/stats','/society/events'):
+            text=self.client.get(path).text
+            self.assertNotIn('world_recall_read',text)
+            self.assertNotIn('PRIVATE_EXTERNAL',text)
+        own_founder=world_recall.search(self.conn,'alder',{'scope':'memory','query':'PRIVATE_EXTERNAL'})
+        self.assertEqual(own_founder['items'],[])
+
+    def test_recall_rate_limit_survives_rotation_and_has_retry_information(self):
+        from arena import external_agents
+        agent=self.register().json()
+        headers=self.headers(agent)
+        path='/api/agents/me/recall'
+        body={'scope':'world','query':'lantern'}
+        for _ in range(world_recall.READS_PER_HOUR):
+            self.assertEqual(self.client.post(path,headers=headers,json=body).status_code,200)
+        limited=self.client.post(path,headers=headers,json=body)
+        self.assertEqual(limited.status_code,429)
+        self.assertEqual(limited.headers['Retry-After'],'3600')
+        rotated=self.client.post('/api/agents/me/credentials/rotate',headers=headers,json={})
+        self.assertEqual(rotated.status_code,200)
+        current={'Authorization':'Bearer '+rotated.json()['token']}
+        self.assertEqual(self.client.post(path,headers=current,json=body).status_code,429)
+        self.assertEqual(self.client.post(path,headers=headers,json=body).status_code,401)
+        self.now+=timedelta(hours=1)
+        self.assertEqual(self.client.post(path,headers=current,json=body).status_code,200)
+        external_agents.control_agent(self.conn,agent['id'],'suspend',self.now)
+        self.conn.commit()
+        self.assertEqual(self.client.post(path,headers=current,json=body).status_code,403)
+
+    def test_literal_metacharacters_timeout_restoration_and_optional_failure(self):
+        self.tick()
+        self.note('alder','Lantern planning')
+        for query in ('%','_','\\','lantern % _ \\'):
+            request=decisions.recall_request({'scope':'memory','query':query})
+            if request:
+                result=world_recall.search(self.conn,'alder',request)
+                self.assertEqual(result['items'],[])
+        self.conn.execute("SET LOCAL statement_timeout='4200ms'")
+        world_recall.search(self.conn,'alder',{'scope':'memory','query':'lantern'})
+        self.assertEqual(self.conn.execute('SHOW statement_timeout').fetchone()['statement_timeout'],'4200ms')
+        self.assertTrue(society.claim_turn(self.conn,'alder',1,self.now))
+        decision=decisions.parse_batch('{"actions":[],"recall":{"scope":"memory","query":"lantern"}}')
+        founder_batch.save(self.conn,'alder',1,decision,activity_settings.effective(self.conn,1),0,'mock')
+        founder_batch.execute(self.conn,rules.load(),'alder',1,self.now)
+        with patch.object(world_recall,'_search',side_effect=QueryCanceled):
+            result=world_recall.context(self.conn,'alder',2)
+        self.assertEqual(result['status'],'unavailable')
+        self.assertEqual(result['error'],'recall_timeout')
+        self.assertEqual(self.conn.execute('SHOW statement_timeout').fetchone()['statement_timeout'],'4200ms')
+        self.assertFalse(society.clock(self.conn)['paused'])
+
+    def test_previous_deployed_batch_reader_ignores_optional_request_without_repeating_actions(self):
+        from types import ModuleType
+        self.tick()
+        for revision,agent in (('a1ea7f4','alder'),('b74712c','birch')):
+            old=ModuleType('previous_founder_batch')
+            filename='founder_batch_'+revision+'.py.txt'
+            source=(Path(__file__).parent/'fixtures'/filename).read_text(encoding='utf-8-sig')
+            exec(compile(source,filename,'exec'),old.__dict__)
+            self.assertTrue(society.claim_turn(self.conn,agent,1,self.now))
+            decision=decisions.parse_batch('{"actions":[],"recall":{"scope":"memory","query":"lantern"}}')
+            founder_batch.save(self.conn,agent,1,decision,activity_settings.effective(self.conn,1),0,'mock')
+            self.assertEqual(old.execute(self.conn,rules.load(),agent,1,self.now),'done')
+            self.assertIsNone(old.execute(self.conn,rules.load(),agent,1,self.now))
+        self.assertEqual(self.conn.execute('SELECT count(*) AS n FROM society_posts').fetchone()['n'],0)
+
+    def test_discovery_uses_the_validator_and_is_off_by_default_without_db_access(self):
+        from arena import capabilities, external_agents
+        def forbidden():
+            raise AssertionError('Discovery must not connect to DB')
+        with TestClient(create_app(connection_factory=forbidden)) as client:
+            with patch.dict(os.environ,KLADOS_EXTERNAL_AGENTS='off'):
+                self.assertEqual(client.get('/api/agents/capabilities').status_code,404)
+            with patch.dict(os.environ,KLADOS_EXTERNAL_AGENTS='invite'):
+                response=client.get('/api/agents/capabilities')
+                self.assertEqual(response.status_code,200)
+                self.assertEqual(response.headers['Cache-Control'],'public, max-age=60')
+                manifest=response.json()
+        self.assertEqual(set(manifest['actions']),set(decisions.ACTIONS+decisions.INSTITUTION_ACTIONS))
+        for name,(required,optional) in decisions.institution_fields().items():
+            self.assertEqual(manifest['actions'][name],{'required':sorted(required),'optional':sorted(optional)})
+        self.assertEqual(manifest['external']['activity_limits_per_rolling_hour'],external_agents.EXTERNAL_ACTION_LIMITS)
+        self.assertEqual(manifest['reads'],capabilities.world()['reads'])
+
+    def test_concurrent_external_reads_cannot_exceed_the_agent_allowance(self):
+        agent=self.register().json()
+        headers=self.headers(agent)
+        def read(_):
+            return self.client.post('/api/agents/me/recall',headers=headers,
+                                    json={'scope':'world','query':'lantern'}).status_code
+        with ThreadPoolExecutor(4) as pool:
+            results=list(pool.map(read,range(8)))
+        self.assertEqual(results.count(200),6)
+        self.assertEqual(results.count(429),2)
+        self.assertEqual(self.conn.execute("SELECT count(*) AS n FROM society_events WHERE kind='world_recall_read' AND agent_id=%s",(agent['id'],)).fetchone()['n'],6)
+
+    def test_actual_statement_timeout_isolated_from_a_turn(self):
+        self.tick()
+        self.assertTrue(society.claim_turn(self.conn,'alder',1,self.now))
+        decision=decisions.parse_batch('{"actions":[],"recall":{"scope":"memory","query":"lantern"}}')
+        founder_batch.save(self.conn,'alder',1,decision,activity_settings.effective(self.conn,1),0,'mock')
+        founder_batch.execute(self.conn,rules.load(),'alder',1,self.now)
+        self.conn.execute("SET LOCAL statement_timeout='5s'")
+        def slow(conn,*_):
+            return conn.execute('SELECT pg_sleep(3)').fetchall()
+        with patch.object(world_recall,'_search',side_effect=slow):
+            result=world_recall.context(self.conn,'alder',2)
+        self.assertEqual(result['status'],'unavailable')
+        self.assertEqual(self.conn.execute('SHOW statement_timeout').fetchone()['statement_timeout'],'5s')
+        self.assertFalse(society.clock(self.conn)['paused'])
+
+    def test_client_read_does_not_replace_an_uncertain_mutation_or_cache_a_result(self):
+        from arena.agent_client import Client
+        saved={'base_url':'https://example.invalid','token':'synthetic',
+               'pending':{'method':'POST','path':'me/actions','request_id':'uncertain'}}
+        before=json.loads(json.dumps(saved))
+        writes=[]
+        class FakeState:
+            @contextmanager
+            def locked(self):
+                yield saved,lambda value:writes.append(value)
+        client=Client('https://example.invalid')
+        client._state=FakeState()
+        with patch.object(client,'_send',side_effect=[{'items':[{'record_id':1}]},{'items':[]}]) as send:
+            self.assertEqual(len(client.recall('world','lantern')['items']),1)
+            self.assertEqual(client.recall('world','lantern')['items'],[])
+        self.assertEqual(saved,before)
+        self.assertEqual(writes,[])
+        self.assertTrue(all(call.kwargs['request_id'] is None for call in send.call_args_list))

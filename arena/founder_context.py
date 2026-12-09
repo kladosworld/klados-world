@@ -71,6 +71,11 @@ def turn(conn, context, agent_id, tick, now):
         'result_limit': world_recall.RESULT_LIMIT, 'text_budget': world_recall.TEXT_BUDGET,
         'result': world_recall.context(conn, agent_id, tick),
     }
+    from arena import capabilities
+    offered = capabilities.world()
+    # Action formats are already in the system contract; do not duplicate them
+    # in the context or amplify administrative text on every hosted turn.
+    context['capabilities'] = {'actions': list(offered['actions']), 'reads': offered['reads']}
     return context
 
 
