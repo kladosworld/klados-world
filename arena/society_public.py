@@ -391,6 +391,18 @@ def install(app, connection_factory, now):
             raise HTTPException(404, 'Not found')
         return rows[0]
 
+    @app.get('/api/society/creations', include_in_schema=False)
+    def get_creations():
+        from arena import creations
+        return read(lambda conn:creations.public_read(conn))
+
+    @app.get('/api/society/creation-history/{identifier}', include_in_schema=False)
+    def get_creation_history(identifier: int):
+        from arena import creations
+        if not 1<=identifier<=9223372036854775807:
+            raise HTTPException(404,'Not found')
+        return read(lambda conn:creations.public_read(conn,identifier))
+
     @app.get('/api/society/organizations', include_in_schema=False)
     def get_organizations():
         return institution('organizations')

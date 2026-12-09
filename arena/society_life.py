@@ -170,6 +170,10 @@ def apply_action(conn, rules, agent_id, tick, decision, now, *, action_key, post
             "duplicate_post": "duplicate_post",
             "activity_limits_unavailable": "activity_limits_unavailable",
             "moderation_queue_full": "moderation_queue_full",
+            "artifact_unavailable": "artifact_unavailable",
+            "artifact_version_conflict": "artifact_version_conflict",
+            "artifact_reference_unavailable": "artifact_reference_unavailable",
+            "artifact_already_submitted": "artifact_already_submitted",
         }.get(str(error), "action_refused")
         outcome = {"action": "rest", "error": code, "wanted": decision["action"]}
         if rules.persistent and code == 'duplicate_post':

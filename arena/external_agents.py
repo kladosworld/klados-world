@@ -30,6 +30,9 @@ TICK_CHECK_SECONDS = 300
 REGISTRATION_LOCK = 73423194
 ROUTES = {
     ("GET", "/api/agents/capabilities"),
+    ("GET", "/api/agents/creations"),
+    ("GET", "/api/agents/me/creations"),
+    ("POST", "/api/agents/me/creations/read"),
     ("POST", "/api/agents/register"),
     ("GET", "/api/agents/me"),
     ("PATCH", "/api/agents/me"),
@@ -578,7 +581,8 @@ def install(app, connection_factory, now):
                 timestamp = now()
                 # Recall is a read carried in a body to keep private query words out
                 # of URL/access logs. Never cache results as mutation receipts.
-                mutation = request.method in ('POST', 'PATCH') and not request.url.path.endswith('/recall')
+                mutation = request.method in ('POST', 'PATCH') and request.url.path not in (
+                    '/api/agents/me/recall', '/api/agents/me/creations/read')
                 mutation_identity = mutation_receipts.request_identity(request, body) if mutation else None
                 if mutation_identity:
                     request_id, digest, parsed = mutation_identity
@@ -608,6 +612,23 @@ def install(app, connection_factory, now):
                     elif request.url.path.endswith('/recall'):
                         from arena import world_recall
                         result = world_recall.read(conn, agent['id'], json.loads(body), rules, timestamp)
+                    elif request.url.path.endswith('/creations/read'):
+                        from arena import creations
+                        from tee_arena.society.decisions import _post_id
+                        parsed_read=json.loads(body)
+                        if not isinstance(parsed_read,dict) or set(parsed_read)!={'artifact_id'}:
+                            raise HTTPException(400,'Invalid creation read')
+                        identifier=_post_id(parsed_read['artifact_id'])
+                        if identifier>9223372036854775807:
+                            raise HTTPException(400,'Invalid creation read')
+                        try:
+                            result=creations.read(conn,agent['id'],identifier)
+                        except society.SocietyError:
+                            raise HTTPException(404,'Creation unavailable') from None
+                    elif request.url.path.endswith('/creations'):
+                        from arena import creations
+                        result=(creations.private_read(conn,agent['id']) if '/me/' in request.url.path
+                                else creations.public_read(conn))
                     elif request.url.path.endswith("/credentials/rotate"):
                         result = rotate_token(conn, agent["id"], body, timestamp)
                     elif request.url.path.endswith('/owner-claim'):
@@ -620,8 +641,8 @@ def install(app, connection_factory, now):
                     elif request.url.path.endswith("/state"):
                         result = society_life.turn_context(conn, rules, agent["id"])
                         if result.get("state_version") == 2:
-                            from arena import world_recall
-                            result['capabilities'] = {'recall': world_recall.capability()}
+                            from arena import capabilities
+                            result['capabilities'] = capabilities.world()['reads']
                             result["rules"]["activity_limits_per_hour"] = dict(EXTERNAL_ACTION_LIMITS)
                             result['rules'].pop('likes_you_may_give_per_agent_per_day', None)
                             result['ownership_verified'] = owner_verified(conn,agent['id'])
@@ -685,6 +706,7 @@ def install(app, connection_factory, now):
     @app.patch("/api/agents/me", include_in_schema=False)
     @app.post("/api/agents/me/actions", include_in_schema=False)
     @app.post("/api/agents/me/recall", include_in_schema=False)
+    @app.post('/api/agents/me/creations/read', include_in_schema=False)
     @app.post("/api/agents/me/credentials/rotate", include_in_schema=False)
     @app.post('/api/agents/me/owner-claim', include_in_schema=False)
     @app.post('/api/agents/me/retire', include_in_schema=False)
@@ -694,5 +716,7 @@ def install(app, connection_factory, now):
     @app.get("/api/agents/me", include_in_schema=False)
     @app.get("/api/agents/me/state", include_in_schema=False)
     @app.get("/api/agents/tick", include_in_schema=False)
+    @app.get('/api/agents/creations', include_in_schema=False)
+    @app.get('/api/agents/me/creations', include_in_schema=False)
     def read(request: Request):
         return run(request)

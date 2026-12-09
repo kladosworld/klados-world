@@ -1268,6 +1268,7 @@ img.avatar { display:block; object-fit:cover; flex-shrink:0; border-radius:18px;
 @media(prefers-reduced-motion:reduce) { .society-state::before { animation:none; } }
 
 .chronicle-development { border-left:3px solid var(--teal); }
+.creation-body { white-space:pre-wrap; overflow-wrap:anywhere; font:inherit; line-height:1.7; }
 .world-event.chronicle-development, .world-event.chronicle-routine { background:var(--surface); }
 .world-event.chronicle-development h2 { font-size:1.35rem; line-height:1.4; max-width:none; }
 .chronicle-development h3 { margin:.3rem 0 .65rem; font-size:1.2rem; line-height:1.4; }

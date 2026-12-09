@@ -36,7 +36,10 @@ class ValidatorTests(unittest.TestCase):
             {'action': 'commitment_dispute', 'commitment_id': 1, 'evidence_refs': [], 'note': 'Not yet.'},
             {'action': 'commitment_release', 'commitment_id': 1},
             {'action': 'case_open', 'claim': 'A disagreement.', 'subject_ids': ['birch'], 'refs': []},
-            {'action': 'case_entry', 'case_id': 1, 'kind': 'evidence', 'text': 'My account.', 'refs': []}]
+            {'action': 'case_entry', 'case_id': 1, 'kind': 'evidence', 'text': 'My account.', 'refs': []},
+            {'action':'artifact_create','title':'A creation','body':'A first draft.'},
+            {'action':'artifact_edit','artifact_id':1,'expected_version_id':1,'title':'A creation','body':'Revised.'},
+            {'action':'artifact_publish','artifact_id':1,'version_id':2}]
         self.assertEqual({v['action'] for v in samples}, set(institutions.ACTIONS))
         for sample in samples:
             with self.subTest(action=sample['action']):

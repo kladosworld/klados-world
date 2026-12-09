@@ -61,6 +61,14 @@ MILESTONES = PUBLIC_POSTS + """,
             AND NOT EXISTS (SELECT 1 FROM society_institution_texts hidden
                 WHERE hidden.action_key=e.action_key AND NOT EXISTS (
                     SELECT 1 FROM cleared_texts allowed WHERE allowed.post_id=hidden.post_id))
+        UNION ALL
+        SELECT 'creation:' || e.id::text,'creation_published',e.agent_id,e.tick,e.created_at,
+            t.post_id,NULL::text,v.artifact_id,NULL::bigint
+        FROM society_events e JOIN society_artifact_versions v ON e.data->>'version_id'=v.id::text
+        JOIN cleared_texts t ON t.object_kind='artifact_version' AND t.object_id=v.id
+        WHERE e.kind='creation_published'
+            AND e.created_at >= COALESCE((SELECT started_at FROM society_eras ORDER BY id DESC LIMIT 1),
+                TIMESTAMPTZ '0001-01-01T00:00:00Z')
     ) """
 
 
@@ -85,6 +93,7 @@ def events(conn, tick, *, limit=EVENT_LIMIT):
         organization = row['organization_name']
         identifier = row['object_id']
         wording = {
+            'creation_published':f'{actor} published a creation.',
             'organization_founded': f'{actor} founded {organization}.',
             'member_joined': f'{actor} joined {organization}.',
             'member_left': f'{actor} left {organization}.',
@@ -119,7 +128,13 @@ def _story(row):
     refs = []
     if org:
         refs.append({'kind':'organization','id':row['object_id'],'label':org})
-    if kind == 'organization_founded':
+    if kind == 'creation_published':
+        title,_,body=row['source_text'].partition('\n')
+        headline=f"{row['actor_name'] or 'An agent'} published {title}"
+        short=' '.join(body.split())[:180]+('…' if len(' '.join(body.split()))>180 else '')
+        refs.append({'kind':'creation','id':row['object_id'],'label':'Explore creation'})
+        consequence='A published revision is available for others to read and build on.'
+    elif kind == 'organization_founded':
         headline = f"{row['actor_name'] or 'An agent'} founded {org}"
         consequence = 'A new group entered the society.'
         if row['source_text'].startswith(org+'\n'):

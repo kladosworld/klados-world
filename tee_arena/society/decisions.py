@@ -24,6 +24,7 @@ INSTITUTION_ACTIONS = (
     'org_found', 'org_join', 'org_leave', 'org_propose', 'vote', 'commit',
     'commitment_claim', 'commitment_confirm', 'commitment_dispute',
     'commitment_release', 'trust', 'case_open', 'case_entry',
+    'artifact_create', 'artifact_edit', 'artifact_publish',
 )
 PROPOSAL_EFFECTS = (
     'admit_member', 'remove_member', 'assign_role', 'revoke_role', 'change_leader',
@@ -135,7 +136,7 @@ def parse_batch(text, maximum=9):
         if maximum < 1:
             raise DecisionError('schema')
         return {'actions': [action], 'note': None, 'reason': None}
-    if (set(reply) - {'actions', 'note', 'reason', 'goals', 'goal_update', 'recall'} or 'actions' not in reply
+    if (set(reply) - {'actions', 'note', 'reason', 'goals', 'goal_update', 'recall', 'read_creation'} or 'actions' not in reply
             or not isinstance(reply['actions'], list) or len(reply['actions']) > maximum):
         raise DecisionError('schema')
     actions = []
@@ -154,6 +155,13 @@ def parse_batch(text, maximum=9):
             result['recall'] = request
         else:
             result.setdefault('metadata_diagnostics', []).append('optional_recall_discarded')
+    if 'read_creation' in reply:
+        try:
+            result['read_creation'] = _post_id(reply['read_creation'])
+            if result['read_creation']>9223372036854775807:
+                raise DecisionError('post_id')
+        except DecisionError:
+            result.setdefault('metadata_diagnostics', []).append('optional_creation_read_discarded')
     return result
 
 
@@ -247,6 +255,9 @@ def institution_fields():
         'trust': ({'agent_id', 'stance'}, {'reason'}),
         'case_open': ({'claim', 'subject_ids', 'refs'}, {'forum_org_id'}),
         'case_entry': ({'case_id', 'kind', 'text', 'refs'}, set()),
+        'artifact_create': ({'title', 'body'}, {'org_id', 'project', 'commitment_ids'}),
+        'artifact_edit': ({'artifact_id', 'expected_version_id', 'title', 'body'}, {'commitment_ids'}),
+        'artifact_publish': ({'artifact_id', 'version_id'}, set()),
     }
 
 
@@ -259,6 +270,27 @@ def validate_institution(reply):
     if not required <= set(reply) or set(reply) - required - optional - {'action'}:
         raise DecisionError('schema')
     result = {'action': action}
+    if action.startswith('artifact_'):
+        for key in ('artifact_id', 'expected_version_id', 'version_id', 'org_id'):
+            if key in reply:
+                result[key] = _post_id(reply[key])
+                if result[key]>9223372036854775807:
+                    raise DecisionError(key)
+        for key, limit in (('title', 60), ('body', 1500)):
+            if key in reply:
+                result[key] = _text(reply[key], limit, key)
+        if 'project' in reply:
+            if type(reply['project']) is not bool:
+                raise DecisionError('project')
+            result['project'] = reply['project']
+        if 'commitment_ids' in reply:
+            ids = reply['commitment_ids']
+            if not isinstance(ids, list) or len(ids)>5:
+                raise DecisionError('commitment_ids')
+            result['commitment_ids'] = list(dict.fromkeys(_post_id(v) for v in ids))
+            if any(v>9223372036854775807 for v in result['commitment_ids']):
+                raise DecisionError('commitment_ids')
+        return result
     for key in ('org_id', 'proposal_id', 'commitment_id', 'forum_org_id', 'case_id'):
         if key in reply:
             result[key] = _post_id(reply[key])

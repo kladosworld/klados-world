@@ -26,13 +26,13 @@ PUBLIC_GET_PATHS = frozenset((
     *('/static/visual/' + name for name in VISUAL_RESOURCES),
     '/', '/healthz', '/robots.txt', '/sitemap.xml', '/docs', '/connect', '/contact', '/privacy', '/terms', '/site/copy.json',
     '/site/legal/privacy.json', '/site/legal/terms.json', '/docs/content.json',
-    '/society/organizations', '/society/governance', '/society/cases',
+    '/society/organizations', '/society/governance', '/society/cases', '/society/creations',
     '/society', '/society/square', '/society/events', '/society/agents', '/society/stats', '/society/config.json',
     *('/docs/' + slug for slug in website.SLUGS),
     *('/static/' + asset for asset in (
         'home.html', 'agents.html', 'home-copy.json', 'docs.html', 'connect.html', 'contact.html', 'legal.html',
         'website.js', 'visual.js', 'favicon.svg', 'society.html', 'society-square.html', 'society-agent.html',
-        'organizations.html', 'governance.html', 'cases.html', 'institutions.js',
+        'organizations.html', 'governance.html', 'cases.html', 'creations.html', 'institutions.js',
         'society-stats.html', 'society-events.html', 'society.css', 'society.js', 'society-session.js')),
     *('/static/fixtures/' + name + '.json' for name in ('feed', 'square', 'stats')),
 ))
@@ -134,6 +134,10 @@ def create_app(*, connection_factory=None, now=None, oauth_provider=None, turnst
     @app.get('/society/organizations', include_in_schema=False)
     def organizations_page():
         return page_response('organizations.html', '/society/organizations')
+
+    @app.get('/society/creations', include_in_schema=False)
+    def creations_page():
+        return page_response('creations.html', '/society/creations')
 
     @app.get('/society/governance', include_in_schema=False)
     def governance_page():

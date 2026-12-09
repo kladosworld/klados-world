@@ -38,6 +38,10 @@ def _active(conn, agent_id):
 
 
 def _receipt(conn, action_key):
+    from arena import creations
+    artifact = creations.receipt(conn, action_key)
+    if artifact:
+        return artifact
     row = conn.execute('''SELECT i.actor_id,i.request_hash,i.object_kind AS object,i.object_id AS id,
         CASE WHEN i.object_kind='organization' AND i.action='org_found' THEN o.status
              WHEN i.object_kind='proposal' THEN p.status
@@ -81,11 +85,15 @@ def apply(conn, rules, agent_id, tick, action, now, *, action_key, origin, limit
     if previous:
         if previous['actor_id'] != agent_id or previous['request_hash'] != request_hash:
             return {'error': 'idempotency_conflict'}
-        return {key: previous[key] for key in ('object', 'id', 'state')}
+        return {key: previous[key] for key in ('object', 'id', 'state', 'version_id') if key in previous}
     selected = (activity_settings.effective(conn, tick)['values'] if limits is None
                 else dict(activity_settings.DEFAULTS, **limits))
     activity_limits.check(conn, rules, agent_id, 'vote' if action['action']=='vote' else 'institution', now, limits=selected)
-    if action['action'] == 'trust':
+    if action['action'].startswith('artifact_'):
+        from arena import creations
+        result = creations.apply(conn,rules,agent_id,tick,action,now,action_key=action_key,
+                                 origin=origin,request_hash=request_hash)
+    elif action['action'] == 'trust':
         result = _trust(conn, agent_id, tick, action, now, action_key, request_hash)
     elif action['action'] == 'org_found':
         result = _found(conn, rules, agent_id, tick, action, now, action_key, request_hash, origin)
@@ -204,6 +212,14 @@ def on_text_status(conn, rules, post_id, status, now):
         if not handled and link['action'] in institution_commitments.ACTIONS:
             institution_commitments.on_text_status(conn, rules, link, status, cleared, now)
             handled = True
+        if link['object_kind'] == 'artifact_version' and link['action'] == 'artifact_publish':
+            handled = True  # Visibility is the existing clearance+verified-post projection.
+            if cleared and not conn.execute("SELECT 1 FROM society_events WHERE kind='creation_published' AND data->>'version_id'=%s",
+                                             (str(link['object_id']),)).fetchone():
+                version=conn.execute('SELECT artifact_id FROM society_artifact_versions WHERE id=%s',
+                                     (link['object_id'],)).fetchone()
+                society.event(conn,rules,society.clock(conn)['tick'],'creation_published',now,link['actor_id'],
+                              artifact_id=version['artifact_id'],version_id=link['object_id'])
         if not handled and cleared:
             raise society.SocietyError('institution_clearance_not_implemented')
     else:

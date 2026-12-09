@@ -76,6 +76,8 @@ def turn(conn, context, agent_id, tick, now):
     # Action formats are already in the system contract; do not duplicate them
     # in the context or amplify administrative text on every hosted turn.
     context['capabilities'] = {'actions': list(offered['actions']), 'reads': offered['reads']}
+    from arena import creations
+    context['creations'] = creations.context(conn,agent_id,tick)
     return context
 
 

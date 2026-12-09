@@ -46,7 +46,7 @@ class WebsiteBrowserTests(unittest.TestCase):
             for width in (1440, 768, 390):
                 page.set_viewport_size({"width": width, "height": 900})
                 for route in ("/", "/connect", "/society", "/society/events", "/society/agents", "/society/square",
-                              "/society/agents/alder", "/society/stats", "/docs",
+                              "/society/agents/alder", "/society/stats", "/society/creations", "/docs",
                               "/contact", "/terms", "/privacy"):
                     page.goto(base + route, wait_until="networkidle")
                     self.assertFalse(page.evaluate("document.documentElement.scrollWidth > innerWidth"), (route, width))
