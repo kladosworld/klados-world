@@ -3,8 +3,8 @@
 Every model call goes through ``Gateway.call``:
 
 1. The request is checked: allowed role, registered model, bounded output.
-2. A conservative cost estimate is reserved in the ledger. If that would exceed the
-   account's cap or the global cap, the call is refused before any network request.
+2. A conservative cost estimate is reserved in the ledger, with paid authorization
+   checked before any network request. Provider limits remain the spending authority.
 3. The provider is called exactly once. There are no automatic retries.
 4. The reservation is settled with the real cost when the provider reports usage for
    the requested model, and kept in full otherwise.
@@ -39,11 +39,13 @@ DEFAULT_STOP_FILE = Path("/etc/klados-control/KILLED")  # Klados only: `touch` i
 
 CATEGORIES = ("invalid_request", "model_not_allowed", "stopped", "cap_exceeded", "duplicate_request",
               "paid_operations_suspended", "credential_unavailable", "accounting_unavailable", "sdk_unavailable", "provider_failure", "response_incomplete",
-              "response_too_large", "response_invalid", "provider_rejected")
+              "response_too_large", "response_invalid", "provider_rejected", "provider_budget_exhausted")
 # Client errors the providers reject before doing any work and do not bill: bad
 # request, authentication, payment required, permission, not found, conflict, too
 # large, unprocessable, rate limited. Anything else after sending keeps its charge.
 UNBILLED_STATUSES = frozenset((400, 401, 402, 403, 404, 409, 413, 422, 429))
+LIMIT_SOURCES = frozenset(('openrouter_key_limit', 'openrouter_credits', 'openrouter_in_flight_budget'))
+BUDGET_LIMIT_SOURCES = frozenset(('openrouter_key_limit', 'openrouter_credits'))
 
 
 class GatewayError(RuntimeError):
@@ -53,7 +55,8 @@ class GatewayError(RuntimeError):
     billed). ``charged_microusd`` is what the ledger kept for it.
     """
 
-    def __init__(self, category, *, sent=False, charged_microusd=0, status=None, error_type=None, reason=None):
+    def __init__(self, category, *, sent=False, charged_microusd=0, status=None, error_type=None, reason=None,
+                 limit_source=None, retry_after=None):
         if category not in CATEGORIES:
             category = "provider_failure"
         self.category, self.sent, self.charged_microusd = category, sent, charged_microusd
@@ -63,7 +66,39 @@ class GatewayError(RuntimeError):
         # a message, which could echo request text or credentials.
         self.status = status if type(status) is int and 100 <= status <= 599 else None
         self.error_type = error_type if isinstance(error_type, str) and error_type.isidentifier() else None
+        self.limit_source = limit_source if isinstance(limit_source, str) and limit_source in LIMIT_SOURCES else None
+        self.retry_after = max(1, min(3600, retry_after)) if type(retry_after) is int else None
         super().__init__(f"Model call {'failed' if sent else 'refused'}: {category}.")
+
+
+def _provider_budget(error, status):
+    """Use parsed SDK metadata only, never provider messages or raw response text.
+
+    OpenAI's SDK unwraps the JSON error object into ``APIStatusError.body``.
+    Other adapters may retain the outer ``error`` object; both shapes are parsed
+    dictionaries, and neither gives arbitrary provider fields diagnostic access.
+    """
+    body = getattr(error, 'body', None)
+    detail = body.get('error', body) if isinstance(body, dict) else None
+    metadata = detail.get('metadata') if isinstance(detail, dict) else None
+    metadata = metadata if isinstance(metadata, dict) else {}
+    source = metadata.get('limit_source')
+    source = source if isinstance(source, str) and source in LIMIT_SOURCES else None
+    if status != 402 and not (status == 403 and (
+            source in BUDGET_LIMIT_SOURCES or metadata.get('scope') == 'key_limit')):
+        return None
+    response = getattr(error, 'response', None)
+    headers = getattr(response, 'headers', None)
+    raw_retry = headers.get('retry-after') if headers is not None else None
+    retry = None
+    if raw_retry is not None or source == 'openrouter_in_flight_budget':
+        # Invalid provider retry instructions cannot escape the bounded backoff.
+        retry = 1
+        if isinstance(raw_retry, str) and re.fullmatch(r'[+-]?[0-9]+', raw_retry.strip()):
+            value = raw_retry.strip()
+            digits = value.lstrip('+-').lstrip('0') or '0'
+            retry = 1 if value.startswith('-') else 3600 if len(digits) > 4 else max(1, min(3600, int(digits)))
+    return {'limit_source': source, 'retry_after': retry}
 
 
 @dataclass(frozen=True)
@@ -146,7 +181,7 @@ def _check_messages(messages):
 
 @dataclass
 class Gateway:
-    """Route model calls through caps, a ledger and a fixed set of providers.
+    """Route model calls through a ledger and a fixed set of providers.
 
     ``models`` maps ``"provider:model"`` ids to their price. Only these models can
     be called. ``providers`` maps a provider name to an adapter with a
@@ -269,13 +304,19 @@ class Gateway:
                 self._release(reservation, note=f"not sent: {error.category}")
                 raise
             charged = self._settle(reservation, None, note=f"failed after sending: {error.category}")
-            raise GatewayError(error.category, sent=True, charged_microusd=charged) from None
+            raise GatewayError(error.category, sent=True, charged_microusd=charged,
+                               status=error.status, error_type=error.error_type, reason=error.reason,
+                               limit_source=error.limit_source, retry_after=error.retry_after) from None
         except Exception as error:
             status = getattr(error, "status_code", None)
             status = status if type(status) is int else None
             error_type = type(error).__name__
             if status in UNBILLED_STATUSES:
                 self._release(reservation, note=f"rejected by provider: HTTP {status}")
+                budget = _provider_budget(error, status)
+                if budget is not None:
+                    raise GatewayError('provider_budget_exhausted', sent=True, status=status,
+                                       error_type=error_type, **budget) from None
                 raise GatewayError("provider_rejected", sent=True, status=status, error_type=error_type) from None
             # The request may have reached the provider and may be billed. Keep the
             # whole reservation and never retry.
