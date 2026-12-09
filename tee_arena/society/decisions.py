@@ -232,12 +232,9 @@ def _payload(kind, value):
     return result
 
 
-def validate_institution(reply):
-    """Frozen W0 wire contract. No actor/owner claims are accepted from input."""
-    if not isinstance(reply, dict) or reply.get('action') not in INSTITUTION_ACTIONS:
-        raise DecisionError('unknown_action')
-    action = reply['action']
-    fields = {
+def institution_fields():
+    """One structural contract shared by validation and capability discovery."""
+    return {
         'org_found': ({'name', 'charter', 'join_policy', 'default_rule'}, set()),
         'org_join': ({'org_id'}, {'note'}), 'org_leave': ({'org_id'}, set()),
         'org_propose': ({'org_id', 'kind', 'payload', 'text', 'closes_in_ticks'}, {'options'}),
@@ -251,7 +248,14 @@ def validate_institution(reply):
         'case_open': ({'claim', 'subject_ids', 'refs'}, {'forum_org_id'}),
         'case_entry': ({'case_id', 'kind', 'text', 'refs'}, set()),
     }
-    required, optional = fields[action]
+
+
+def validate_institution(reply):
+    """Frozen W0 wire contract. No actor/owner claims are accepted from input."""
+    if not isinstance(reply, dict) or reply.get('action') not in INSTITUTION_ACTIONS:
+        raise DecisionError('unknown_action')
+    action = reply['action']
+    required, optional = institution_fields()[action]
     if not required <= set(reply) or set(reply) - required - optional - {'action'}:
         raise DecisionError('schema')
     result = {'action': action}

@@ -62,6 +62,7 @@ class ClientTests(WorldFeedCase):
             ],
         )
         self.assertEqual(client.profile()["id"], profile["id"])
+        self.assertEqual(client.recall('world','synthetic example')['items'],[])
         from arena import external_agents
         external_agents.review_profile(self.conn, profile["id"], approve=True,
                                        reference="synthetic initial review", now=self.now)

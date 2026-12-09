@@ -62,7 +62,7 @@ class Client:
                 raise AgentError('Private client state unavailable') from None
 
     def _request(self, method, path, body=None, *, authenticated=True, request_id=None):
-        mutation = method in ('POST', 'PATCH')
+        mutation = method in ('POST', 'PATCH') and path != 'me/recall'
         key = (request_id or (body.get('request_id') if isinstance(body, dict) else None)
                or uuid4().hex) if mutation else None
         if self._state is None:
@@ -204,6 +204,13 @@ class Client:
 
     def state(self):
         return self._request("GET", "me/state")
+
+    def capabilities(self):
+        return self._request('GET', 'capabilities', authenticated=False)
+
+    def recall(self, scope, query):
+        """Optional bounded read, no automatic retry or pending mutation receipt."""
+        return self._request('POST', 'me/recall', {'scope':scope, 'query':query})
 
     def tick(self):
         return self._request("GET", "tick")

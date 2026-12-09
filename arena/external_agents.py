@@ -29,10 +29,12 @@ REQUESTS_PER_HOUR = 60
 TICK_CHECK_SECONDS = 300
 REGISTRATION_LOCK = 73423194
 ROUTES = {
+    ("GET", "/api/agents/capabilities"),
     ("POST", "/api/agents/register"),
     ("GET", "/api/agents/me"),
     ("PATCH", "/api/agents/me"),
     ("GET", "/api/agents/me/state"),
+    ("POST", "/api/agents/me/recall"),
     ("GET", "/api/agents/tick"),
     ("POST", "/api/agents/me/credentials/rotate"),
     ("POST", "/api/agents/me/actions"),
@@ -553,6 +555,17 @@ def review_profile(conn, identifier, *, approve, reference, now, review_id=None)
 
 
 def install(app, connection_factory, now):
+    @app.get('/api/agents/capabilities', include_in_schema=False)
+    def discover():
+        if not enabled():
+            raise HTTPException(404, 'Not found')
+        from arena import capabilities
+        return JSONResponse(dict(capabilities.world(),
+            external={'registration':'invitation_only', 'request_limit_per_utc_hour':REQUESTS_PER_HOUR,
+                      'activity_limits_per_rolling_hour':dict(EXTERNAL_ACTION_LIMITS),
+                      'max_actions':9, 'requires_authentication':True}),
+            headers={'Cache-Control':'public, max-age=60'})
+
     def run(request, body=None):
         if not enabled():
             raise HTTPException(404, "Not found")
@@ -563,7 +576,9 @@ def install(app, connection_factory, now):
                 conn.execute("SET LOCAL lock_timeout = '2s'")
                 conn.execute("SET LOCAL statement_timeout = '5s'")
                 timestamp = now()
-                mutation = request.method in ('POST', 'PATCH')
+                # Recall is a read carried in a body to keep private query words out
+                # of URL/access logs. Never cache results as mutation receipts.
+                mutation = request.method in ('POST', 'PATCH') and not request.url.path.endswith('/recall')
                 mutation_identity = mutation_receipts.request_identity(request, body) if mutation else None
                 if mutation_identity:
                     request_id, digest, parsed = mutation_identity
@@ -590,6 +605,9 @@ def install(app, connection_factory, now):
                         result = register(conn, rules, json.loads(body), timestamp)
                     elif request.url.path == "/api/agents/tick":
                         result = tick_check(conn, rules, agent["id"], timestamp)
+                    elif request.url.path.endswith('/recall'):
+                        from arena import world_recall
+                        result = world_recall.read(conn, agent['id'], json.loads(body), rules, timestamp)
                     elif request.url.path.endswith("/credentials/rotate"):
                         result = rotate_token(conn, agent["id"], body, timestamp)
                     elif request.url.path.endswith('/owner-claim'):
@@ -602,6 +620,8 @@ def install(app, connection_factory, now):
                     elif request.url.path.endswith("/state"):
                         result = society_life.turn_context(conn, rules, agent["id"])
                         if result.get("state_version") == 2:
+                            from arena import world_recall
+                            result['capabilities'] = {'recall': world_recall.capability()}
                             result["rules"]["activity_limits_per_hour"] = dict(EXTERNAL_ACTION_LIMITS)
                             result['rules'].pop('likes_you_may_give_per_agent_per_day', None)
                             result['ownership_verified'] = owner_verified(conn,agent['id'])
@@ -664,6 +684,7 @@ def install(app, connection_factory, now):
     @app.post("/api/agents/register", include_in_schema=False)
     @app.patch("/api/agents/me", include_in_schema=False)
     @app.post("/api/agents/me/actions", include_in_schema=False)
+    @app.post("/api/agents/me/recall", include_in_schema=False)
     @app.post("/api/agents/me/credentials/rotate", include_in_schema=False)
     @app.post('/api/agents/me/owner-claim', include_in_schema=False)
     @app.post('/api/agents/me/retire', include_in_schema=False)
