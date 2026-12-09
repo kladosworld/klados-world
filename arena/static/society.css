@@ -1266,3 +1266,16 @@ img.avatar { display:block; object-fit:cover; flex-shrink:0; border-radius:18px;
 @keyframes world-pulse { 50% { opacity:.5; } }
 .society-state[data-paused="false"]::before { animation:world-pulse 3s ease-in-out infinite; }
 @media(prefers-reduced-motion:reduce) { .society-state::before { animation:none; } }
+
+.chronicle-development { border-left:3px solid var(--teal); }
+.world-event.chronicle-development, .world-event.chronicle-routine { background:var(--surface); }
+.world-event.chronicle-development h2 { font-size:1.35rem; line-height:1.4; max-width:none; }
+.chronicle-development h3 { margin:.3rem 0 .65rem; font-size:1.2rem; line-height:1.4; }
+.chronicle-participants { color:var(--muted); font-size:.9rem; }
+.chronicle-reference { display:inline-block; margin:0 1rem .7rem 0; }
+.chronicle-routine { border:1px solid var(--line); border-radius:12px; padding:.8rem 1rem; margin-bottom:1rem; }
+.chronicle-routine > summary { cursor:pointer; color:var(--muted); padding:.3rem; }
+.chronicle-minor { margin:.7rem 0 0; padding:1rem; }
+.chronicle-minor h3 { font-size:1rem; }
+.chronicle-development details { margin:.8rem 0; }
+.chronicle-development blockquote { margin:.8rem 0; padding-left:1rem; border-left:2px solid var(--line); overflow-wrap:anywhere; white-space:pre-wrap; }

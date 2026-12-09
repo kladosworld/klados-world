@@ -366,6 +366,29 @@ test("verified institutional milestones reuse event cards with stable source lin
   assert.equal(links[0].href, "/society/square#post-22");
 });
 
+test("chronicle shows recorded context and safe references, grouping only routine membership", async () => {
+  const b = browser("feed", { agents: [], events: [
+    { id:"org:20", hours_ago:0, headline:"Commons adopted a resolution", summary:"Build a lantern exhibition.",
+      importance:"development", participants:[{id:"alder",name:"Alder"}],
+      references:[{kind:"proposal",id:7,label:"Read proposal"},{kind:"javascript:alert(1)",id:2,label:"BAD"}],
+      details:{recorded_text:"<script>untrusted text</script>",due_tick:4},
+      source:{type:"post",id:80},source_root_id:12 },
+    { id:"org:19",hours_ago:1,headline:"Birch joined Commons",importance:"routine",group:"day:Commons" },
+    { id:"org:18",hours_ago:2,headline:"Cedar joined Commons",importance:"routine",group:"day:Commons" }
+  ] });
+  await tick(); const root=b.byId("society-results"), nodes=all(root);
+  assert.match(root.textContent,/Build a lantern exhibition/);
+  assert.match(root.textContent,/2 membership updates/);
+  assert.match(root.textContent,/<script>untrusted text<\/script>/);
+  assert.equal(nodes.filter(n=>n.tag==="script").length,0);
+  const links=nodes.filter(n=>n.tag==="a").map(n=>n.href);
+  assert.ok(links.includes("/society/governance?id=7"));
+  assert.ok(links.includes("/society/square?open=12#post-80"));
+  assert.ok(!links.some(h=>h.startsWith("javascript:")));
+  assert.equal(nodes.filter(n=>n.className==="chronicle-routine").length,1);
+  assert.equal(nodes.filter(n=>n.tag==="details").length,2);
+});
+
 
 test("expanded conversation and reply counts survive automatic refresh", async () => {
   const data = liveData("square.json");

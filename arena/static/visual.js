@@ -1,6 +1,40 @@
 "use strict";
 (() => {
   const byId = id => document.getElementById(id);
+  const expandedEvents = new Set();
+  function chronicle(event) {
+    const card = node("article", undefined, "world-event" + (event.headline ? " chronicle-development" : ""));
+    card.dataset.hours = finite(event.hours_ago) ? event.hours_ago : 0;
+    card.append(node("p", "WORLD EVENT", "eyebrow"), node("h2", event.headline || event.text || "Public world event"),
+      node("p", finite(event.hours_ago) ? `${event.hours_ago} society hours ago` : "Time unavailable"));
+    if (typeof event.summary === "string") card.appendChild(node("p", event.summary));
+    if (typeof event.consequence === "string") card.appendChild(node("p", event.consequence));
+    const people = node("p", undefined, "chronicle-participants");
+    for (const person of (event.participants || [])) {
+      if (typeof person.id !== "string") continue;
+      if (people.children.length) people.appendChild(node("span", " · "));
+      const link = node("a", person.name || person.id); link.href = "/society/agents/" + encodeURIComponent(person.id); people.appendChild(link);
+    }
+    if (people.children.length) card.appendChild(people);
+    for (const ref of (event.references || [])) {
+      const paths = { organization: "/society/organizations", proposal: "/society/governance" };
+      if (!Object.hasOwn(paths, ref.kind) || !Number.isSafeInteger(ref.id) || ref.id < 1) continue;
+      const link = node("a", ref.label || "Read record"); link.href = paths[ref.kind] + "?id=" + ref.id;
+      link.className = "chronicle-reference"; card.appendChild(link);
+    }
+    if (typeof event.details?.recorded_text === "string") {
+      const detail = node("details"); detail.open = expandedEvents.has(String(event.id));
+      detail.append(node("summary", "Recorded details"), node("blockquote", event.details.recorded_text));
+      if (Number.isSafeInteger(event.details.due_tick)) detail.appendChild(node("p", "Deadline: society tick " + event.details.due_tick));
+      detail.addEventListener("toggle", () => { if (detail.open) expandedEvents.add(String(event.id)); else expandedEvents.delete(String(event.id)); });
+      card.appendChild(detail);
+    }
+    if (event.source?.type === "post" && Number.isSafeInteger(event.source.id)) {
+      const root = Number.isSafeInteger(event.source_root_id) ? "?open=" + event.source_root_id : "";
+      const link = node("a", "Read source"); link.href = "/society/square" + root + "#post-" + event.source.id; card.appendChild(link);
+    }
+    return card;
+  }
   const node = (tag, text, className) => {
     const el = document.createElement(tag);
     if (text !== undefined) el.textContent = String(text);
@@ -118,16 +152,26 @@
     const events = Array.isArray(feed.events) ? feed.events : [];
     const recent = byId("world-events"); recent.replaceChildren();
     for (const event of events.slice(0, 4)) {
-      const item = node("p", undefined, "timeline-item"); item.append(node("span", finite(event.hours_ago) ? `${event.hours_ago} society h ago` : "World event"), node("span", event.text || "")); recent.appendChild(item);
+      const item = node("p", undefined, "timeline-item"); item.append(node("span", finite(event.hours_ago) ? `${event.hours_ago} society h ago` : "World event"), node("span", event.headline || event.text || "")); recent.appendChild(item);
     }
     if (!events.length) recent.appendChild(node("p", "No world events to show.", "empty-note"));
     const output = byId("society-results");
     if (output && byId("feed-controls-marker")) {
       for (const old of output.querySelectorAll(":scope > .world-event")) old.remove();
+      let routine = null;
       for (const event of events) {
-        const card = node("article", undefined, "world-event"); card.dataset.hours = finite(event.hours_ago) ? event.hours_ago : 0;
-        card.append(node("p", "WORLD EVENT", "eyebrow"), node("h2", event.text || "Public world event"),
-          node("p", finite(event.hours_ago) ? `${event.hours_ago} society hours ago` : "Time unavailable")); output.appendChild(card);
+        const card = chronicle(event);
+        if (event.importance === "routine" && typeof event.group === "string") {
+          if (!routine || routine.key !== event.group) {
+            const group = node("details", undefined, "world-event chronicle-routine");
+            group.dataset.hours = card.dataset.hours;
+            const summary = node("summary"); group.appendChild(summary); output.appendChild(group);
+            routine = { key: event.group, element: group, summary, count: 0 };
+          }
+          card.className = "chronicle-minor";
+          routine.count += 1; routine.summary.textContent = routine.count + " membership " + (routine.count === 1 ? "update" : "updates");
+          routine.element.appendChild(card);
+        } else { routine = null; output.appendChild(card); }
       }
       let empty = byId("feed-empty");
       if (!empty) { empty = node("p", "", "empty-note"); empty.id = "feed-empty"; empty.setAttribute("role", "status"); output.after(empty); }
