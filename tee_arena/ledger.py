@@ -17,7 +17,7 @@ FORMAT = "tee-arena-ledger-v1"
 ACCOUNT = re.compile(r"[a-z0-9][a-z0-9_.:-]{0,79}")
 REQUEST = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}")
 KINDS = ("open", "reserve", "settle", "release", "budget", "cap")
-MAX_MICROUSD = 1_000_000_000_000  # 1,000,000 USD: far above any sane cap; catches unit errors.
+MAX_MICROUSD = 1_000_000_000_000  # Existing amount-encoding/unit-error bound, not a spending budget.
 
 
 class LedgerError(ValueError):

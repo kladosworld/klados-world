@@ -6,7 +6,7 @@ Safety:
 - Keys only from the environment: OPENROUTER_API_KEY_AGENTS (or OPENROUTER_API_KEY).
   They never enter the arena web container; the worker runs in its own process.
 - Every call goes through tee_arena.gateway: model allowlist, price ceilings, the money
-  ledger caps and the stop file. Nothing calls a model any other way.
+  accounting ledger, paid authorization and stop file. Provider limits govern spending.
 - A turn is claimed and committed before the call, so a crash can never give an agent
   a second turn in the same hour. A failed call or an unusable reply is a rest.
 - Paid-control refusals produce financial rest. Provider/credential failures stop
@@ -637,7 +637,7 @@ def open_ledger(path, cap_usd=None, *, create=False):
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Run the founders' due turns and reflections once.")
     parser.add_argument("--ledger", required=True)
-    parser.add_argument("--create-cap-usd", help="Create the ledger with this total cap (first run only)")
+    parser.add_argument("--create-cap-usd", help="Legacy initializer; value ignored (provider-managed spending)")
     args = parser.parse_args(argv)
     dsn = os.environ.get("ARENA_DATABASE_URL")
     if not dsn:
