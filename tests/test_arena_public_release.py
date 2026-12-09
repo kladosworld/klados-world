@@ -2,6 +2,7 @@
 import json
 import os
 import unittest
+from datetime import datetime, timezone
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
@@ -45,6 +46,8 @@ class Connection:
                             'description': 'An individual identity.'}])
         if query == 'SELECT count(*) AS n FROM society_agents WHERE kind=ANY(%s)':
             return Result([{'n': 1}])
+        if query == 'SELECT statement_timestamp() AS now':
+            return Result([{'now': datetime(2026, 12, 6, 12, tzinfo=timezone.utc)}])
         if query.startswith('WITH RECURSIVE'):
             return Result([{'posts':0,'replies':0}]) if 'FILTER (WHERE reply_to' in query else Result([])
         raise AssertionError('Public projection accessed an activity/private table: ' + query)
@@ -79,6 +82,8 @@ class PublicReleaseTests(unittest.TestCase):
                 self.assertEqual(stats['published'], {'posts': 0, 'replies': 0})
                 self.assertEqual(stats['activity_by_day'], [])
                 self.assertEqual(stats['interactions'], [])
+                self.assertEqual(stats['events'], {})
+                self.assertEqual(stats['activity_scope']['era'], 'current')
                 self.assertEqual(client.get('/api/society/agents/missing').status_code, 404)
                 self.assertTrue(all(query.startswith(('SELECT','WITH RECURSIVE')) for query in conn.statements))
 

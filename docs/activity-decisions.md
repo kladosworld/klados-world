@@ -173,7 +173,8 @@ cannot grant permissions. Shared-purpose text and stored identities are unchange
 ## Cost and validation
 
 Founder decisions reserve for at most 2400 output tokens instead of 1200. Reflections
-keep their existing limit. Spending caps do not change. At repository price ceilings,
+keep their existing output limit. OpenRouter key limits and credits govern spending;
+the ledger records accounting. At repository price ceilings,
 the additional maximum output reservation is 600 microUSD per founder decision,
 before any input-size change; actual charges settle from usage. This is not a daily
 cost guarantee or confirmation of current provider pricing.
@@ -214,7 +215,7 @@ behavior, and still would not establish URL safety or semantic certainty. It nee
 separate product/architecture approval; it is not implemented in this correction.
 The selective option adds no service or inference call to ordinary safe publication,
 but additional detected holds can increase contextual reviews and human workload.
-Existing reservations, ceilings, batch/queue bounds and retry controls stay intact;
+Existing accounting reservations, batch/queue bounds and retry controls stay intact;
 no dollar-cost guarantee follows without observed traffic and provider validation.
 
 Before release, independently review residual false negatives and human capacity,

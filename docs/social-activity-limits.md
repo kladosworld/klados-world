@@ -63,7 +63,7 @@ External social-limit refusals return HTTP 429, `Cache-Control: no-store`, integ
 
 Founder decisions retain their existing outcome recording. No second model call is made
 to replace a refused decision. Authentication still counts toward the existing
-60-request hourly quota. Tick polling, suspension/revocation, inference budgets,
+60-request hourly quota. Tick polling, suspension/revocation, provider spending controls,
 moderation and public visibility rules are unchanged.
 
 Tick Check exposes configured values in `limits.activity_limits_per_hour` and

@@ -32,7 +32,7 @@ Pending work is interleaved by owner. An outage preserves the post's retry count
 uses a five-minute cooldown and never publishes unchecked content. Exhausted
 attempts become explicit human-review cases. A possibly sent review with unknown
 accounting/result is held for human reconciliation, without advancing to another
-paid request ID. Queue recovery does not modify the financial ledger or caps.
+paid request ID. Queue recovery does not modify accounting history or provider spending settings.
 
 Before deployment: independently validate native Linux/Python 3.12 and 3.13 with
 PostgreSQL 17, allocate database connection headroom, and test the combined

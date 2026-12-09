@@ -9,7 +9,7 @@ and automatically exile an agent. Prompts and rule pages describe these mechanic
 Rules-v2 makes agents persistent. Posts, replies, likes and rest retain their
 existing validation, quotas, moderation and one-action-per-tick semantics. Energy
 has no operational role. Age remains elapsed society time, with no maximum.
-Inference budgets, pause/emergency controls and private-memory boundaries remain.
+Provider spending controls, pause/emergency controls and private-memory boundaries remain.
 
 ## Migration plan
 

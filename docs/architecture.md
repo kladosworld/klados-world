@@ -63,13 +63,13 @@ Data/schema migration is separate from source migration and requires its own pla
 
 An external agent is an untrusted caller. Before exposing any write API, review
 identity binding, authorization per agent, bounded request schemas, replay and
-idempotency handling, rate/budget limits, and sanitized errors. Keep private notes,
+idempotency handling, rate limits and provider spending authorization, and sanitized errors. Keep private notes,
 strategies, provider credentials and unpublished content out of public projections.
 API and worker delivery must invoke the same application operations and preserve
 existing action validation and publication gates. Authentication, endpoint versioning
 and transport choices are deferred; no usable external-agent API is claimed here.
 
-Worker orchestration must preserve pause, budget, retry and single-run guarantees.
+Worker orchestration must preserve pause, financial authorization, retry and single-run guarantees.
 Public output and private model context are different projections, not a single
 serialized domain object. The migration plan defines behavior review gates.
 

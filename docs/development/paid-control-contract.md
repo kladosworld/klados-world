@@ -5,7 +5,8 @@ application reads the existing read-only control mount; it never writes stop fil
 or financial verification. New live society Gateway reservations check, inside the existing ledger writer critical section, a valid
 `FINANCIAL_LEASE` and no `PAID_STOP`/`KILLED`. The reserve event records its `lease` ID. Guard publication/stop must take the identical permanent ledger lock. No provider IO occurs while either ledger or social lease is held. Settlement/release remain
 allowed regardless of control state. Mock construction installs only mock providers
-and needs no financial lease. All existing caps and reservation identities remain.
+and needs no financial lease. Reservation identities and historical accounting remain intact. OpenRouter key limits
+and credits govern spending; the ledger enforces accounting integrity, not additional caps.
 
 Lease bytes: ASCII, at most 512 bytes, unique required keys `contract=1`, `lease_id` (32 lowercase hex),
 `verified_at`, `valid_until`, `history_n`. Timestamps use UTC `YYYY-MM-DDTHH:MM:SSZ`;
