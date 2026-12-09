@@ -149,7 +149,10 @@ def _story(row):
                        'commitment_disputed':'A dispute was recorded, without a finding of fault.'}.get(kind)
     else:
         significance = 'routine'
+        short = None  # The fallback source is a charter, not the member's statement.
     details = {'recorded_text':excerpt[:2000], 'text_truncated':len(excerpt)>2000}
+    if significance == 'routine':
+        details = {}
     if row['due_tick'] is not None:
         details['due_tick'] = row['due_tick']
     return {'headline':headline or (row['actor_name'] or 'An agent')+' '+('joined' if kind=='member_joined' else 'left')+' '+org,
