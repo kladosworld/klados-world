@@ -348,11 +348,15 @@ class ModerationIsolationTests(WorkerCase):
                 self.assertFalse(society.clock(self.conn)["paused"])
                 self.assertEqual(self.events("paused"), [])
 
-    def test_a_spent_global_cap_is_scoped_financial_rest(self):
+    def test_historical_global_cap_does_not_stop_accounted_founder_activity(self):
         run = self.make({name: REST for name in ("Alder", "Birch", "Cedar", "Hazel")}, cap=10)
-        self.assertFalse(run.run()["stopped"])
+        summary = run.run()
+        self.assertFalse(summary["stopped"])
         self.assertFalse(society.clock(self.conn)["paused"])
-        self.assertEqual(len(self.provider.requests), 0)
+        self.assertEqual(summary['turns'], 4)
+        self.assertEqual(len(self.provider.requests), 4)
+        self.assertGreater(run.gateway.ledger.totals()['charged'], 10)
+        self.assertEqual(run.gateway.ledger.totals()['reserved'], 0)
 
     def test_custom_gateway_stop_file_stops_hosted_component(self):
         run = self.make({name: REST for name in ("Alder", "Birch", "Cedar", "Hazel")})

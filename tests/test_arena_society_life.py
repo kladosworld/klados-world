@@ -1,5 +1,4 @@
 import dataclasses
-from datetime import timedelta
 import json
 from pathlib import Path
 import tempfile
@@ -312,12 +311,17 @@ class WorkerTests(WorkerCase):
         self.assertEqual({r["private"]["error"] for r in self.conn.execute("SELECT private FROM society_turns")},
                          {"reply_response_incomplete"})
 
-    def test_a_spent_cap_is_financial_rest_without_provider_calls(self):
+    def test_historical_caps_do_not_reject_accounted_provider_calls(self):
         run = self.make({name: '{"action": "rest"}' for name in ("Alder", "Birch", "Cedar", "Hazel")}, cap=10)
-        self.assertFalse(run.run()["stopped"])
+        summary = run.run()
+        self.assertFalse(summary["stopped"])
         self.assertFalse(society.clock(self.conn)["paused"])
-        self.assertEqual(len(self.provider.requests), 0)
-        self.assertEqual({r["private"]["error"] for r in self.conn.execute("SELECT private FROM society_turns")}, {"budget_exhausted"})
+        self.assertEqual(summary['turns'], 4)
+        self.assertEqual(len(self.provider.requests), 4)
+        self.assertGreater(run.gateway.ledger.totals()['charged'], 10)
+        self.assertEqual(run.gateway.ledger.totals()['reserved'], 0)
+        self.assertTrue(all('error' not in row['private']
+                            for row in self.conn.execute('SELECT private FROM society_turns')))
 
     def test_daily_reflection_changes_strategy_and_announces_only_the_fact(self):
         script = {name: '{"action": "rest"}' for name in ("Alder", "Birch", "Cedar", "Hazel")}
