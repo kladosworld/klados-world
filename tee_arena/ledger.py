@@ -1,17 +1,10 @@
-"""Energy accounting, as integer microdollar reservations.
+"""Append-only integer-microdollar accounting, not spending authorization.
 
-Follows the reservation pattern of the operational ledger in TEE-internal: reserve a
-conservative estimate before a model call, settle it afterwards, and keep the full
-reservation when the real usage is missing or the call may have been billed.
-
-- Every account (an agent, or a role such as ``observer``) has a cap for the period
-  it was opened for. An optional global cap bounds all accounts together.
-- Events are append-only. Balances are derived from them, never stored.
-- A reservation that would exceed any cap is refused before anything is spent.
-- A request id can be reserved only once, so a failed call is never replayed under
-  the same id by accident.
-
-All amounts are integers in microdollars (1 USD = 1,000,000).
+Reserve a conservative estimate before inference; settle actual usage afterwards.
+An uncertain outcome retains the full charge. Historical cap/budget metadata is
+validated and preserved, but never limits new reservations. OpenRouter controls
+spending limits; authorization callbacks still run under the ledger writer lock.
+Request identities, settlements and accounting clocks remain strictly validated.
 """
 from datetime import datetime, timezone
 from pathlib import Path
@@ -36,7 +29,7 @@ class UnknownAccount(LedgerError):
 
 
 class CapExceeded(LedgerError):
-    """The reservation would exceed an account or global cap; nothing was written."""
+    """Historical import compatibility; accounting-only reservations never raise it."""
 
     def __init__(self, scope, available, requested):
         self.scope, self.available, self.requested = scope, available, requested
@@ -221,9 +214,9 @@ class Ledger:
         store.update(self.path, change, validate=validate)
         return result
 
-    def open_account(self, account, cap_microusd, *, note=""):
+    def open_account(self, account, cap_microusd=0, *, note=""):
         _account(account)
-        _amount(cap_microusd)
+        _amount(cap_microusd, allow_zero=True)
 
         def build(document, summary, at):
             if account in summary["accounts"]:
@@ -245,23 +238,10 @@ class Ledger:
                 raise UnknownAccount("Unknown account.")
             if request_id in summary["requests"]:
                 raise DuplicateRequest(f"Request {request_id} was already reserved.")
-            state = summary["accounts"][account]
-            available = state["cap"] - state["charged"] - state["reserved"]
-            if microusd > available:
-                raise CapExceeded(account, max(0, available), microusd)
-            if summary["global_cap"] is not None:
-                remaining = summary["global_cap"] - summary["charged"] - summary["reserved"]
-                if microusd > remaining:
-                    raise CapExceeded("global", max(0, remaining), microusd)
-            month = _checked_clock(document, at)
-            budget = _active_budget(summary, month)
-            if budget is not None:
-                use = summary["months"].get(month, {"charged": 0, "reserved": 0})
-                remaining = budget["microusd"] - use["charged"] - use["reserved"]
-                if microusd > remaining:
-                    raise CapExceeded("monthly", max(0, remaining), microusd)
-            # This callback runs under the SAME permanent writer lock as cap checks
-            # and the event append. It must do bounded local reads only, no network.
+            _checked_clock(document, at)
+            # Authorize under the SAME permanent writer lock as the event append.
+            # Historical cap/budget fields are accounting metadata, not gates.
+            # This callback must do bounded local reads only, never network IO.
             lease = authorization() if authorization is not None else None
             if lease is not None and (not isinstance(lease,str) or not re.fullmatch(r'[0-9a-f]{32}',lease)):
                 raise LedgerError('Invalid financial authorization evidence.')
@@ -305,87 +285,39 @@ class Ledger:
         self._append(build)
 
     def balance(self, account):
-        """Return ``{"cap", "charged", "reserved", "available"}`` for one account."""
+        """Return lifetime charged/reserved amounts for one record account."""
         _, document = store.read(self.path)
         validate(document)
         state = summarize(document)["accounts"].get(account)
         if state is None:
             raise LedgerError("Unknown account.")
-        return dict(state, available=state["cap"] - state["charged"] - state["reserved"])
+        return {key: state[key] for key in ("charged", "reserved")}
 
     def totals(self):
         _, document = store.read(self.path)
         validate(document)
         summary = summarize(document)
-        return {"global_cap": summary["global_cap"], "charged": summary["charged"], "reserved": summary["reserved"]}
+        return {"charged": summary["charged"], "reserved": summary["reserved"]}
 
 
     def set_budget(self, microusd, *, reference, approved_by, warning_microusd=None,
                    apply=False, approved=False):
-        """Preview by default. Appending policy requires explicit operator approval."""
-        _amount(microusd, allow_zero=True)
-        warning = microusd * 7 // 10 if warning_microusd is None else warning_microusd
-        def build(document, summary, at):
-            month = _checked_clock(document, at)
-            event = dict(kind="budget", microusd=microusd, warning_microusd=warning,
-                         month=month, reference=reference, approved_by=approved_by, at=at)
-            _approval(event)
-            _amount(warning, allow_zero=True)
-            if warning > microusd:
-                raise LedgerError("Warning exceeds monthly ceiling.")
-            use = summary["months"].get(month, {"charged": 0, "reserved": 0})
-            if microusd < use["charged"] + use["reserved"]:
-                raise LedgerError("Monthly ceiling cannot be below spending and reservations.")
-            current = _active_budget(summary, month)
-            increasing = current is None or microusd > current["microusd"] or warning > current["warning_microusd"]
-            if apply and increasing and approved is not True:
-                raise LedgerError("Budget increase requires explicit approval.")
-            return event
-        return self._policy_change(build, apply)
+        """Historical API compatibility: limits are no longer written internally."""
+        raise LedgerError("spending limits are managed at OpenRouter")
 
     def raise_cap(self, microusd, *, reference, approved_by, account="global", apply=False, approved=False):
-        """Raise a specific lifetime ceiling without replacing any historical event."""
-        _amount(microusd)
-        def build(document, summary, at):
-            month = _checked_clock(document, at)
-            if account != "global" and account not in summary["accounts"]:
-                raise LedgerError("Unknown cap scope.")
-            current = summary["global_cap"] if account == "global" else summary["accounts"][account]["cap"]
-            if current is None or microusd <= current:
-                raise LedgerError("New lifetime ceiling must exceed its current value.")
-            if apply and approved is not True:
-                raise LedgerError("Cap increase requires explicit approval.")
-            event = dict(kind="cap", account=account, microusd=microusd, month=month,
-                         reference=reference, approved_by=approved_by, at=at)
-            _approval(event)
-            return event
-        return self._policy_change(build, apply)
+        """Historical API compatibility: limits are no longer written internally."""
+        raise LedgerError("spending limits are managed at OpenRouter")
 
     def lower_cap(self, microusd, *, reference, approved_by, account="global", apply=False, approved=False):
-        """Lower a ceiling atomically, never below charged plus committed reservations."""
-        _amount(microusd, allow_zero=True)
-        def build(document, summary, at):
-            month = _checked_clock(document, at)
-            if account != "global" and account not in summary["accounts"]:
-                raise LedgerError("Unknown cap scope.")
-            state = summary if account == "global" else summary["accounts"][account]
-            current = summary["global_cap"] if account == "global" else state["cap"]
-            if current is not None and microusd >= current:
-                raise LedgerError("New lifetime ceiling must be lower than its current value.")
-            if microusd < state["charged"] + state["reserved"]:
-                raise LedgerError("Ceiling cannot be below recorded spending and reservations.")
-            if apply and approved is not True:
-                raise LedgerError("Cap change requires explicit approval.")
-            event = dict(kind="cap", account=account, microusd=microusd, month=month,
-                         reference=reference, approved_by=approved_by, at=at)
-            _approval(event)
-            return event
-        return self._policy_change(build, apply)
+        """Historical API compatibility: limits are no longer written internally."""
+        raise LedgerError("spending limits are managed at OpenRouter")
 
-    def approved_open_account(self, account, microusd, *, reference, approved_by, apply=False, approved=False):
-        """Open an audited sub-limit. This never increases the global ceiling."""
+    def approved_open_account(self, account, microusd=0, *, reference, approved_by, apply=False, approved=False):
+        """Open an audited record account at zero metadata, never a spending limit."""
         _account(account)
-        _amount(microusd, allow_zero=True)
+        if type(microusd) is not int or microusd != 0:
+            raise LedgerError("spending limits are managed at OpenRouter")
         def build(document, summary, at):
             if account == "global" or account in summary["accounts"]:
                 raise LedgerError("Account is reserved or already open.")
@@ -409,32 +341,20 @@ class Ledger:
         return dict(build(document, summarize(document), _now()), preview=True)
 
     def budget_status(self):
-        """Sanitized aggregate contract for the continuous-operation guard."""
+        """Schema-2 aggregate accounting contract; provider limits are not copied."""
         _, document = store.read(self.path)
         validate(document)
         at = _now()
         month = _checked_clock(document, at)
         summary = summarize(document)
-        budget = _active_budget(summary, month)
         use = summary["months"].get(month, {"charged": 0, "reserved": 0})
-        ceiling = budget["microusd"] if budget else None
-        remaining = None if ceiling is None else max(0, ceiling - use["charged"] - use["reserved"])
-        def policy(event):
-            return {key: event[key] for key in ("id", "kind", "at", "month", "microusd", "reference", "approved_by", "account") if key in event} if event else None
-        accounts = {name: {"cap_microusd": state["cap"],
-                           "charged_microusd": state["charged"],
+        accounts = {name: {"charged_microusd": state["charged"],
                            "reserved_microusd": state["reserved"]}
                     for name, state in summary["accounts"].items()}
-        return {"schema": 1, "as_of": at, "month": month, "monthly_cap_microusd": ceiling,
+        return {"schema": 2, "spending_limits": "provider", "as_of": at, "month": month,
                 "accounts": accounts, "events": len(document["events"]),
                 "last_event_id": document["events"][-1]["id"] if document["events"] else None,
                 "charged_microusd": use["charged"], "reserved_microusd": use["reserved"],
-                "available_microusd": remaining,
-                "warning_microusd": budget["warning_microusd"] if budget else None,
-                "warning": bool(budget and use["charged"] + use["reserved"] >= budget["warning_microusd"]),
-                "lifetime_cap_microusd": summary["global_cap"],
                 "lifetime_charged_microusd": summary["charged"],
                 "lifetime_reserved_microusd": summary["reserved"],
-                "lifetime_available_microusd": None if summary["global_cap"] is None else max(0, summary["global_cap"] - summary["charged"] - summary["reserved"]),
-                "pending_by_month": {period: values["reserved"] for period, values in summary["months"].items() if values["reserved"]},
-                "last_budget": policy(budget), "last_cap": policy(summary["last_cap"])}
+                "pending_by_month": {period: values["reserved"] for period, values in summary["months"].items() if values["reserved"]}}
