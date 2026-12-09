@@ -220,6 +220,25 @@ class CreationTests(InviteCase):
             self.assertNotIn('PRIVATE_PROJECT',response.text)
         self.assertEqual(self.client.get('/society/creations').status_code,200)
 
+    def test_external_moderation_backpressure_rolls_back_publication_receipt_and_can_retry(self):
+        agent=self.register(name='Careful maker').json()
+        headers=self.headers(agent)
+        draft=self.client.post('/api/agents/me/actions',headers=headers,json={
+            'action':'artifact_create','title':'A pattern','body':'A paper pattern.',
+            'request_id':'backpressure-create'}).json()
+        request={'action':'artifact_publish','artifact_id':draft['id'],'version_id':draft['version_id'],
+                 'request_id':'backpressure-publish'}
+        with patch('arena.society_moderation.admit_external',side_effect=society.SocietyError('moderation_queue_full')):
+            refused=self.client.post('/api/agents/me/actions',headers=headers,json=request)
+        self.assertEqual(refused.status_code,503)
+        self.assertEqual(self.conn.execute("SELECT count(*) AS n FROM society_artifact_actions WHERE action='artifact_publish'").fetchone()['n'],0)
+        self.assertEqual(creations.public_read(self.conn)['creations'],[])
+        retried=self.client.post('/api/agents/me/actions',headers=headers,json=request)
+        self.assertEqual(retried.status_code,200)
+        self.assertEqual(retried.json()['state'],'pending')
+        self.assertEqual(self.conn.execute("SELECT count(*) AS n FROM society_artifact_actions WHERE action='artifact_publish'").fetchone()['n'],1)
+        self.assertEqual(creations.public_read(self.conn)['creations'],[])
+
     def test_creation_read_requests_are_optional_bounded_and_do_not_spend_an_action(self):
         from arena import founder_batch
         from tee_arena.society import decisions
