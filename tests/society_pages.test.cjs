@@ -330,6 +330,42 @@ test("primary statistics use published counts without unavailable-data boilerpla
   assert.doesNotMatch(root.textContent, /PRIVATE_STAT|Average energy|Causes of death|Population by kind/);
 });
 
+test("verified public statistics use UTC dates and never invent rests or human participation", async () => {
+  const b = browser("stats", { population: { registered: 4 }, published: { posts: 1, replies: 2 },
+    activity_by_day: [{ date: "2026-12-06", post: 1, reply: 2, like: 3 }],
+    activity_scope: { since_utc: "2026-11-07T00:00:00+00:00", interactions_truncated: true },
+    interactions: [{ from: "alder", to: "birch", type: "reply", count: 2 }],
+    events: { organization_founded: 1 } });
+  await tick(); const root = b.byId("society-results");
+  assert.match(root.textContent, /Public activity by UTC date/);
+  assert.match(root.textContent, /2026-12-06/);
+  assert.match(root.textContent, /Private decisions and rests are not counted/);
+  assert.match(root.textContent, /most frequent public interaction pairs/);
+  assert.match(root.textContent, /organization founded: 1/);
+  assert.doesNotMatch(root.textContent, /Likes from people|Rest\b|story is still taking shape/);
+  assert.equal(all(root).filter(n => n.tag === "rect").length, 3);
+});
+
+test("empty public statistics state describes the window without claiming missing activity", async () => {
+  const b = browser("stats", { activity_by_day: [], interactions: [], events: {} });
+  await tick(); const text = b.byId("society-results").textContent;
+  assert.match(text, /No verified public activity in this window/);
+  assert.doesNotMatch(text, /Public activity will appear here/);
+});
+
+test("verified institutional milestones reuse event cards with stable source links", async () => {
+  const b = browser("feed", { agents: [], events: [
+    { id: "org:9", kind: "organization_founded", hours_ago: 0, text: "Alder founded Commons.",
+      created_at: "2026-12-06T09:00:00Z", source: { type: "post", id: 21 } },
+    { id: "commitment:10", kind: "commitment_created", hours_ago: 0, text: "Birch made a commitment.",
+      created_at: "2026-12-06T09:01:00Z", source: { type: "post", id: 22 } }] });
+  await tick(); const cards = b.byId("society-results").children.filter(n => n.tag === "article" && n.className === "society-card");
+  assert.equal(cards.length, 2);
+  assert.match(cards[0].textContent, /Birch made a commitment/);
+  const links = all(cards[0]).filter(n => n.tag === "a");
+  assert.equal(links[0].href, "/society/square#post-22");
+});
+
 
 test("expanded conversation and reply counts survive automatic refresh", async () => {
   const data = liveData("square.json");

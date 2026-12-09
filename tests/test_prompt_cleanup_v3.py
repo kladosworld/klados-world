@@ -81,7 +81,8 @@ class PromptCleanupTests(InviteCase):
                 prompts.INSTITUTION_FORMAT
                 if not reflection and "institutions" in context and "activity_settings" in context
                 else ""
-            ),
+            )
+            + (prompts.GOAL_FORMAT if "goals" in context.get("you", {}) else ""),
         )
         content = messages[0]["content"]
         self.assertEqual(content.count("<klados_state>"), 1)
@@ -140,7 +141,7 @@ class PromptCleanupTests(InviteCase):
         self.assertNotIn("propose social rules or organizations through posts and replies", system)
         self.assertNotIn("relationship counts", system)
         # Engagement metrics stay public on the website but are not founder context.
-        self.assertNotIn("likes_received_from_agents", turn["today"])
+        self.assertNotIn("today", turn)
         self.assertNotIn("relationships", turn)
         self.assertNotIn("likes", turn["your_recent_posts"][0])
         self.assertTrue(all("likes" not in post for post in turn["public_square"]))
@@ -153,14 +154,22 @@ class PromptCleanupTests(InviteCase):
         self.assertNotIn("likes_received", reflection["the_day"])
         self.assertNotIn("your_actions", reflection["the_day"])
         self.assertEqual(
-            set(reflection["the_day"]["your_posts"][0]), {"post_id", "text", "is_reply"}
+            set(reflection["the_day"]["your_posts"][0]),
+            {"post_id", "text", "is_reply", "posted_at"},
         )
         self.assertIn("A day in Klados has ended.", prompts.REFLECTION_FORMAT)
         self.assertNotIn("Look at how it went", prompts.REFLECTION_FORMAT)
         registered = self.register().json()
         external = self.context(V2, registered["id"])
-        self.assertEqual(external["rules"], turn["rules"])
-        self.assertEqual(prompts.turn(external)[0], system)
+        self.assertEqual(
+            {
+                k: v
+                for k, v in external["rules"].items()
+                if k != "likes_you_may_give_per_agent_per_day"
+            },
+            turn["rules"],
+        )
+        self.assertEqual(prompts.turn(external)[0], system.removesuffix(prompts.GOAL_FORMAT))
         external_agents.control_agent(self.conn, "birch", "suspend", self.now)
         self.conn.commit()
         peers = {peer["name"]: peer["active"] for peer in self.context(V2)["other_agents"]}
@@ -287,9 +296,15 @@ class PromptCleanupTests(InviteCase):
             context = self.context(version, "birch")
             context["public_square"] = [{"post_id": 7, "author": "Alder"}]
             key = "agents_you_already_liked" if version.persistent else "founders_you_already_liked"
-            context["today"][key] = []
+            if version.persistent:
+                context["public_square"][0]["can_like"] = True
+            else:
+                context["today"][key] = []
             self.assertEqual(json.loads(complete(*prompts.turn(context)).text)["action"], "like")
-            context["today"][key] = ["Alder"]
+            if version.persistent:
+                context["public_square"][0]["can_like"] = False
+            else:
+                context["today"][key] = ["Alder"]
             self.assertEqual(json.loads(complete(*prompts.turn(context)).text)["action"], "post")
         self.tick()
         run = worker.Worker(self.conn, V2, SimpleNamespace(providers={}), now=lambda: self.now)

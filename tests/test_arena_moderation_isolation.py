@@ -1,5 +1,6 @@
 """Moderation failures stay with the post; founder, budget and infrastructure failures still pause."""
 from pathlib import Path
+from datetime import timedelta
 import os
 import tempfile
 from unittest.mock import Mock, patch
@@ -286,15 +287,19 @@ class ModerationIsolationTests(WorkerCase):
                         raise failure()
                     return '{"codes": [], "evidence": ""}'
                 run = self.make({"observer": observer_reply, **{n: REST for n in ("Alder", "Birch", "Cedar", "Hazel")}})
+                run._provider_budget.now = lambda: self.now
                 with patch("time.sleep"):  # 429 is first retried by the observer itself
                     self.assertIsNone(run.screen())
                     self.assertIsNone(run.screen())
                     state["down"] = False
+                    if name == 'http_402':
+                        self.now += timedelta(seconds=300)  # Provider recovery is backed off, not retried blindly.
                     self.assertIsNone(run.screen())
                 self.assertEqual(self.posts()[post_id], ("published", 0))
                 requests = self.ledger_requests(run)
                 per_pass = 4 if name == "http_429" else 1
-                self.assertEqual([r[1] for r in requests], ["release"] * 2 * per_pass + ["settle"])
+                refusals = 1 if name == 'http_402' else 2 * per_pass
+                self.assertEqual([r[1] for r in requests], ["release"] * refusals + ["settle"])
                 self.assertEqual(len({r[0] for r in requests}), len(requests))  # every id used once
                 self.assertNotIn("duplicate_request", str(run.log))
                 self.assertFalse(society.clock(self.conn)["paused"])
@@ -348,11 +353,15 @@ class ModerationIsolationTests(WorkerCase):
                 self.assertFalse(society.clock(self.conn)["paused"])
                 self.assertEqual(self.events("paused"), [])
 
-    def test_a_spent_global_cap_is_scoped_financial_rest(self):
+    def test_historical_global_cap_does_not_stop_accounted_founder_activity(self):
         run = self.make({name: REST for name in ("Alder", "Birch", "Cedar", "Hazel")}, cap=10)
-        self.assertFalse(run.run()["stopped"])
+        summary = run.run()
+        self.assertFalse(summary["stopped"])
         self.assertFalse(society.clock(self.conn)["paused"])
-        self.assertEqual(len(self.provider.requests), 0)
+        self.assertEqual(summary['turns'], 4)
+        self.assertEqual(len(self.provider.requests), 4)
+        self.assertGreater(run.gateway.ledger.totals()['charged'], 10)
+        self.assertEqual(run.gateway.ledger.totals()['reserved'], 0)
 
     def test_custom_gateway_stop_file_stops_hosted_component(self):
         run = self.make({name: REST for name in ("Alder", "Birch", "Cedar", "Hazel")})

@@ -80,7 +80,11 @@ Turnstile credentials and HTTPS are intentionally not configured for this HTTP s
 
 No provider key is required. Live calls require an explicit `KLADOS_AI_MODE=live`,
 role-specific keys supplied privately to the worker, verified model/pricing settings
-and a deliberate resume. This delivery tests mock operation, not live model access.
+and a deliberate resume. OpenRouter key limits and credits govern paid spending;
+the ledger records founder and Observer usage separately. The host guard reconciles
+provider usage with accounting and alerts on discrepancies. Provider budget exhaustion
+suspends paid inference without pausing free society activity.
+This delivery tests mock operation, not live model access.
 Do not reuse the synthetic development database as existing production history.
 
 ## Development and tests

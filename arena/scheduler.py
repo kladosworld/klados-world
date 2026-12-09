@@ -109,21 +109,21 @@ def main(argv=None):
     parser.add_argument("--reports")
     parser.add_argument("--component", choices=("all", *COMPONENT_LOCKS), default="all")
     parser.add_argument("--interval", type=int, default=60)
-    parser.add_argument("--init-ledger-usd", help="Create the ledger with this total cap, then exit (setup only)")
+    parser.add_argument("--init-ledger", action='store_true', help="Create accounting once, then exit (setup only)")
     parser.add_argument("--report-now", action="store_true", help="Write one report now, then exit")
     args = parser.parse_args(argv)
     if not 1 <= args.interval <= 3600:
         parser.error('--interval must be between 1 and 3600 seconds')
-    if (args.component != 'maintenance' or args.init_ledger_usd or args.report_now) and not args.ledger:
+    if (args.component != 'maintenance' or args.init_ledger or args.report_now) and not args.ledger:
         parser.error('--ledger is required for paid components or financial reporting')
     if args.report_now and not args.reports:
         parser.error('--reports is required with --report-now')
-    if args.init_ledger_usd:
+    if args.init_ledger:
         if Path(args.ledger).exists():
             log("error: the ledger already exists; it is never recreated")
             return 1
-        worker.open_ledger(args.ledger, args.init_ledger_usd)
-        log(f"ledger created with a total cap of ${float(args.init_ledger_usd):.2f}")
+        worker.open_ledger(args.ledger, create=True)
+        log("accounting ledger initialized; spending limits are managed at OpenRouter")
         return 0
     dsn = os.environ.get("ARENA_DATABASE_URL")
     if not dsn:

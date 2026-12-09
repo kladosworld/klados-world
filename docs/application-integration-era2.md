@@ -11,10 +11,10 @@ No arbitrary avatar uploads, default registration, model calls or financial chan
 - #54 before #56; migration 0022 before 0023.
 - #55 before Era 2, with the private reviewed v3 resource packaged and pinned by ops.
 - #57 is inactive and independent; its existing checkpoint continues over retained IDs.
-- Dynamic-budget application commands precede ops #76 use of `cap lower` / `budget open`.
+- Historical internal-budget commands are retired; current spending is managed at OpenRouter.
 - Migration 0024 creates an empty era table. No row means Era 1; no existing society row is rewritten.
 - The only source conflict while assembling existing heads was `arena.runtime`
-  operation choices: preserve both profile-review commands and budget lower/open.
+  operation choices: preserve profile-review commands. Internal limit writes are now refused.
 - Never replay stacked commits after squash. Land the aggregate candidate once, or
   rebase only each PR's unique commits and require identical final tree + CI.
 
@@ -68,4 +68,5 @@ Full exact-head Linux tests, security scans and independent review remain mandat
 Draft PR gates may intentionally refuse deferred test legs; a dispatch pass is evidence,
 not merge approval. Ops must declare schema additions 0022,0023,0024, select/pin v3,
 review scoped external moderation spending before enabling invitations, and preserve
-the existing $10 global lifetime cap. No such operation is performed by this code.
+provider-managed spending authorization and existing accounting history. No such
+operation is performed by this code.

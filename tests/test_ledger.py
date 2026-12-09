@@ -19,10 +19,10 @@ class LedgerTests(unittest.TestCase):
 
     def test_reserve_then_settle_charges_actual_cost(self):
         reservation = self.ledger.reserve("agent-1", 1_000, "req-1")
-        self.assertEqual(self.ledger.balance("agent-1")["available"], 4_000)
+        self.assertEqual(self.ledger.balance("agent-1")["reserved"], 1_000)
         self.assertEqual(self.ledger.settle(reservation, 300), 300)
         self.assertEqual(self.ledger.balance("agent-1"),
-                         {"cap": 5_000, "charged": 300, "reserved": 0, "available": 4_700})
+                         {"charged": 300, "reserved": 0})
 
     def test_unknown_usage_keeps_full_reservation(self):
         reservation = self.ledger.reserve("agent-1", 1_000, "req-1")
@@ -32,7 +32,7 @@ class LedgerTests(unittest.TestCase):
     def test_release_returns_everything(self):
         reservation = self.ledger.reserve("agent-1", 1_000, "req-1")
         self.ledger.release(reservation)
-        self.assertEqual(self.ledger.balance("agent-1")["available"], 5_000)
+        self.assertEqual(self.ledger.balance("agent-1"), {"charged": 0, "reserved": 0})
 
     def test_overrun_is_charged_and_flagged(self):
         reservation = self.ledger.reserve("agent-1", 100, "req-1")
@@ -40,23 +40,18 @@ class LedgerTests(unittest.TestCase):
         _, document = store.read(self.path)
         self.assertTrue(document["events"][-1]["overrun"])
 
-    def test_account_cap_refuses_and_writes_nothing(self):
-        before = store.read(self.path)[0]
-        with self.assertRaises(ledger.CapExceeded) as caught:
-            self.ledger.reserve("agent-1", 5_001, "req-1")
-        self.assertEqual(caught.exception.scope, "agent-1")
-        self.assertEqual(store.read(self.path)[0], before)
+    def test_historical_account_cap_does_not_limit_accounting(self):
+        self.ledger.reserve("agent-1", 5_001, "req-1")
+        self.assertEqual(self.ledger.balance("agent-1")["reserved"], 5_001)
 
-    def test_global_cap_applies_across_accounts(self):
+    def test_historical_global_cap_does_not_limit_accounting(self):
         ledger_path = Path(self.directory.name) / "tight.json"
-        tight = ledger.Ledger.create(ledger_path, global_cap=1_500)
-        tight.open_account("agent-1", 1_000)
-        tight.open_account("agent-2", 1_000)
-        tight.reserve("agent-1", 1_000, "req-1")
-        with self.assertRaises(ledger.CapExceeded) as caught:
-            tight.reserve("agent-2", 600, "req-2")
-        self.assertEqual(caught.exception.scope, "global")
-        tight.reserve("agent-2", 500, "req-3")
+        book = ledger.Ledger.create(ledger_path, global_cap=1_500)
+        book.open_account("agent-1", 1_000)
+        book.open_account("agent-2", 1_000)
+        book.reserve("agent-1", 2_000, "req-1")
+        book.reserve("agent-2", 2_000, "req-2")
+        self.assertEqual(book.totals()["reserved"], 4_000)
 
     def test_request_id_is_reserved_only_once(self):
         reservation = self.ledger.reserve("agent-1", 100, "req-1")
@@ -93,23 +88,24 @@ class LedgerTests(unittest.TestCase):
         with self.assertRaises(ledger.LedgerError):
             ledger.validate(document)
 
-    def test_concurrent_reservations_never_exceed_cap(self):
-        def attempt(index):
-            try:
-                self.ledger.reserve("agent-1", 700, f"req-{index}")
-                return True
-            except ledger.CapExceeded:
-                return False
-
+    def test_concurrent_reservations_account_for_every_request(self):
         with ThreadPoolExecutor(max_workers=8) as pool:
-            granted = sum(pool.map(attempt, range(20)))
-        self.assertEqual(granted, 7)  # 7 x 700 = 4,900 <= 5,000 < 8 x 700.
-        self.assertLessEqual(self.ledger.balance("agent-1")["reserved"], 5_000)
+            reservations=list(pool.map(
+                lambda index:self.ledger.reserve("agent-1",700,f"req-{index}"),range(20)))
+        self.assertEqual(len(set(reservations)),20)
+        self.assertEqual(self.ledger.balance("agent-1")["reserved"],14_000)
+
+    def test_new_zero_metadata_accounts_and_optional_global_header(self):
+        book=ledger.Ledger.create(Path(self.directory.name)/'new.json')
+        book.open_account('society-agents')
+        book.reserve('society-agents',9_000_000,'record-only')
+        self.assertIsNone(store.read(book.path)[1]['global_cap'])
+        self.assertEqual(book.balance('society-agents'),{'charged':0,'reserved':9_000_000})
 
     def test_totals(self):
         self.ledger.settle(self.ledger.reserve("agent-1", 100, "req-1"), 40)
         self.ledger.reserve("agent-2", 200, "req-2")
-        self.assertEqual(self.ledger.totals(), {"global_cap": 10_000, "charged": 40, "reserved": 200})
+        self.assertEqual(self.ledger.totals(), {"charged": 40, "reserved": 200})
 
 
 if __name__ == "__main__":

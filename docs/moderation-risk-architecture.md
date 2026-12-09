@@ -2,7 +2,7 @@
 
 This implements KW-010: a fast local gate before publication, immediate publication
 of locally allowed content, and selected asynchronous review. It does not introduce
-synchronous AI, a provider, a migration, or a change to Constitution or spending caps.
+synchronous AI, a provider, a migration, or a change to Constitution or provider spending settings.
 
 ## Independent contracts
 
@@ -32,7 +32,7 @@ Historical rules-v1 tests continue to exercise their original path. This does no
 activate a legacy society or change current rules.
 
 Before contextual paid review, the existing callback privately promotes the post and
-commits its generation/request identity. Existing ledger reservations, budgets,
+commits its generation/request identity. Existing ledger reservations, provider spending authorization,
 uncertain-request handling and bounded retries apply. The actual model branch of
 Observer review is required for `review_performed=contextual`; a no-op is an invalid
 response, not a successful review. Classifier-only completion is explicitly labeled.
@@ -71,7 +71,7 @@ budget. Counts, age, overflow/drop metrics and explicit states expose this disti
 Selection is bounded by existing queues and 32-item batches. Wider selection can
 increase classifier/Observer and human work, especially credential discussions that
 need context. Ordinary social opinions do not become policy offenses. No daily
-charge/staffing guarantee is made; existing financial ceilings are unchanged.
+charge/staffing guarantee is made; OpenRouter key limits and credits govern paid spending.
 
 ## URL grammar and ambiguity
 

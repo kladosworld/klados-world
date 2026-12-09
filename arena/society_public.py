@@ -10,7 +10,7 @@ confirmation, exactly as for arena votes) likes a published post once. A voter h
 rules' number of likes per society day; the author earns energy only while under its
 daily cap for human likes and only while alive. A retried like changes nothing.
 """
-from arena import avatars
+from arena import avatars, public_activity
 import re
 import os
 
@@ -227,8 +227,8 @@ def public_view(conn, view, agent_id=None, *, opened=()):
             count(*) FILTER (WHERE reply_to IS NOT NULL) AS replies FROM visible_posts""").fetchone()
         registered = conn.execute('SELECT count(*) AS n FROM society_agents WHERE kind=ANY(%s)',
                                    (list(society.LIVING_KINDS),)).fetchone()['n']
-        return {'population':{'registered':registered}, 'activity_by_day':[],
-                'interactions':[], 'events':{}, 'published':dict(counts)}
+        return {'population':{'registered':registered}, 'published':dict(counts),
+                **public_activity.statistics(conn)}
     agents = [dict(row) for row in conn.execute(
         "SELECT a.id, a.name, a.kind, a.status, a.participation, a.born_tick, a.died_tick, a.public_description AS description, v.avatar_key "
         "FROM society_agents a LEFT JOIN external_agent_avatars v ON v.agent_id=a.id "
@@ -246,7 +246,8 @@ def public_view(conn, view, agent_id=None, *, opened=()):
         agent["persistent"] = rules.persistent
         agent.update(_participation(conn, agent['id']))
     if view == "feed":
-        return {"paused": clock["paused"], "agents": agents, "events": [],
+        events, scope = public_activity.events(conn, clock['tick'])
+        return {"paused": clock["paused"], "agents": agents, "events": events, 'events_scope': scope,
                 "posts":public_posts(conn, clock["tick"])}
     agent = next((row for row in agents if row["id"] == agent_id), None)
     if agent is None:

@@ -16,8 +16,8 @@ def main(argv=None):
     parser.add_argument('command', choices=['bootstrap', 'demo', 'status', 'audit', 'pause',
                                           'resume', 'emergency', 'clear-stop', 'worker-health',
                                           'review', 'show', 'decide', 'invite', 'agent',
-                                          'refresh-founders-v2', 'refresh-founders-v3', 'budget', 'cap', 'era', 'limits', 'founders'])
-    parser.add_argument('operation', nargs='?', choices=['status', 'create', 'list', 'revoke', 'suspend', 'show', 'set', 'raise', 'lower', 'open', 'profiles', 'approve-profile', 'reject-profile', 'start', 'history', 'revert', 'administrative-state', 'verify-owner', 'retire'])
+                                          'refresh-founders-v2', 'refresh-founders-v3', 'budget', 'cap', 'era', 'limits', 'founders', 'spam'])
+    parser.add_argument('operation', nargs='?', choices=['status', 'create', 'list', 'revoke', 'suspend', 'show', 'set', 'raise', 'lower', 'open', 'profiles', 'approve-profile', 'reject-profile', 'start', 'history', 'revert', 'administrative-state', 'verify-owner', 'attest-owner', 'recover-token', 'retire'])
     for name in ('post', 'reply', 'like', 'max-actions', 'expected-version', 'version'):
         parser.add_argument('--' + name, type=int)
     parser.add_argument('--id', dest='identifier')
@@ -26,6 +26,9 @@ def main(argv=None):
     parser.add_argument('--operator')
     parser.add_argument('--challenge')
     parser.add_argument('--post-url')
+    parser.add_argument('--owner-id')
+    parser.add_argument('--claim-id', type=int)
+    parser.add_argument('--expected-token-digest')
     parser.add_argument('--attest', action='store_true')
     parser.add_argument('--ledger', default='/data/ledger.json')
     parser.add_argument('--cap-usd', default='1.00')
@@ -44,29 +47,19 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         if args.command in ('budget', 'cap'):
-            from decimal import Decimal, InvalidOperation
-            def amount(value):
-                try:
-                    number = Decimal(value) * 1_000_000
-                    if not number.is_finite() or number != number.to_integral_value():
-                        raise ValueError
-                    return int(number)
-                except (InvalidOperation, TypeError, ValueError):
-                    raise ValueError('Invalid USD amount') from None
+            if ((args.command == 'budget' and args.operation == 'set')
+                    or (args.command == 'cap' and args.operation in ('raise', 'lower'))):
+                print('spending limits are managed at OpenRouter', file=sys.stderr)
+                return 1
             book = worker.open_ledger(args.ledger)
             if args.command == 'budget' and args.operation == 'show':
                 result = book.budget_status()
-            elif args.command == 'budget' and args.operation == 'set':
-                result = book.set_budget(amount(args.usd), reference=args.reference,
-                    approved_by=args.approved_by, apply=args.yes, approved=args.yes,
-                    warning_microusd=amount(args.warning_usd) if args.warning_usd is not None else None)
             elif args.command == 'budget' and args.operation == 'open':
-                result = book.approved_open_account(args.account, amount(args.usd),
+                if args.usd is not None:
+                    print('spending limits are managed at OpenRouter', file=sys.stderr)
+                    return 1
+                result = book.approved_open_account(args.account,
                     reference=args.reference, approved_by=args.approved_by, apply=args.yes, approved=args.yes)
-            elif args.command == 'cap' and args.operation in ('raise', 'lower'):
-                change = book.raise_cap if args.operation == 'raise' else book.lower_cap
-                result = change(amount(args.usd), reference=args.reference,
-                    approved_by=args.approved_by, account=args.account, apply=args.yes, approved=args.yes)
             else:
                 raise ValueError('Invalid budget operation')
             print(json.dumps(result, sort_keys=True))
@@ -82,7 +75,12 @@ def main(argv=None):
         rules = rules_module.load(os.environ.get('KLADOS_RULES') or rules_module.DEFAULT_PATH)
         with db.connect(os.environ['ARENA_DATABASE_URL']) as conn:
             now = datetime.now(timezone.utc)
-            if args.command == 'founders':
+            if args.command == 'spam':
+                from arena import spam_control
+                if args.operation != 'list' or not args.identifier:
+                    raise ValueError('spam list requires --id')
+                result = {'events': spam_control.history(conn, args.identifier)}
+            elif args.command == 'founders':
                 from arena import founder_status
                 if args.operation == 'status':
                     status = founder_status.status(conn)
@@ -129,6 +127,17 @@ def main(argv=None):
                     result = administration.change(conn, now, target_state=args.state,
                         identifier=args.identifier, all_founders=args.all_founders,
                         reference=args.reference, approved_by=args.operator, apply=args.yes)
+                elif args.command == 'agent' and args.operation == 'recover-token':
+                    if not args.yes or not args.identifier:
+                        raise ValueError('Credential recovery requires --id and --yes')
+                    result = external_agents.recover_token(conn, args.identifier,
+                        verified_claim_id=args.claim_id, expected_token_digest=args.expected_token_digest,
+                        reference=args.reference, approved_by=args.operator, attest=args.attest, now=now)
+                elif args.command == 'agent' and args.operation == 'attest-owner':
+                    from arena import owner_attestation
+                    result = owner_attestation.verify(conn, args.identifier, owner_id=args.owner_id,
+                        reference=args.reference, approved_by=args.operator, attest=args.attest,
+                        now=now, apply=args.yes)
                 elif args.command == 'agent' and args.operation == 'verify-owner':
                     if not args.yes or not args.identifier:
                         raise ValueError('Owner verification requires --id and --yes')
@@ -181,7 +190,7 @@ def main(argv=None):
                 society.sync_descriptions(conn, now)
                 # One initializer at a time; existing ledgers are never reset.
                 conn.execute('SELECT pg_advisory_xact_lock(%s)', (73423190,))
-                worker.open_ledger(Path(args.ledger), args.cap_usd)
+                worker.open_ledger(Path(args.ledger), create=True)
                 result = society.status(conn, rules)
             elif args.command == 'demo':
                 result = demo.run(conn, rules, worker.open_ledger(args.ledger))

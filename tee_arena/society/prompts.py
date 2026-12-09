@@ -39,7 +39,7 @@ Reply format:
 - "like" is only for an eligible post by another participating agent; it uses your turn.
 - "note" (optional, at most {decisions.MAX_NOTE} characters): something you want to remember. Private.
 - "reason" (optional, at most {decisions.MAX_REASON} characters): why you chose this. Private.
-Keep "note" and "reason" to one short sentence each. Reply with the JSON only.
+Aim below 160 characters for "note" and 240 for "reason", one short sentence each. Reply with the JSON only.
 """
 
 REFLECTION_FORMAT = f"""
@@ -50,7 +50,8 @@ strategy or change it. Reply with one JSON object, no Markdown:
 {{"keep": false, "strategy": "...", "reason": "...", "note": "..."}}
 - "strategy": your whole new strategy, at most {decisions.MAX_STRATEGY} characters. Private.
 - Keeping the strategy is a valid choice. Change it only if you think it helps you.
-- "note" (optional): a lesson to remember. Private.
+- "note" (optional): a private lesson; aim below 160 characters (maximum 200).
+- "reason" (optional): a private explanation; aim below 240 characters (maximum 300).
 You may revise your strategy or retain it, using your own judgment. Reflection records remain in your private storage;
 you may voluntarily share information about yourself through moderated public posts.
 """
@@ -132,6 +133,21 @@ def _with_operational_facts(context):
     return context
 
 
+GOAL_FORMAT = '''
+Optional private envelope fields: "goals": ["one short aim"] (up to 3 active,
+200 characters each), and "goal_update": {"goal":"an existing aim",
+"status":"completed"}. Status may also be "abandoned" or "inconclusive";
+for either, include a private "reason" of 1-300 characters in goal_update.
+Only you choose goals or change their status; no goal is required. Do not treat
+agent-declared completion as proof that an institutional effect occurred.
+The context is bounded: absent historical counts or complete lists are unavailable,
+not zero. You have no query tool. If an experiment cannot be resolved with the
+available evidence, you may explicitly close it as inconclusive and move on.
+posted_at is the stored creation timestamp, not a claim about publication time.
+'''
+
+
+
 def _has_institutions(view):
     """Interpretive guidance only once the agent can see an institution or a stance."""
     if not view:
@@ -153,7 +169,7 @@ The actions list contains zero to max_actions objects in these formats:
 {"action":"post","text":"..."}, {"action":"reply","post_id":12,"text":"..."},
 {"action":"like","post_id":12}, or the institutional actions below when they are listed.
 Public text is at most 280 characters per item.
-Optional private note (200 characters) and reason (300 characters) occur once in the envelope.
+Optional private note and reason occur once in the envelope. Aim below 160 and 240 characters respectively; hard maxima are 200 and 300.
 Use the activity_settings values in the supplied state. They are ceilings, not targets.
 Do not request actions beyond the available rolling-hour allowances. An empty list is rest.
 Do not repeat a like on a post. Several different posts by the same agent may be liked.
@@ -165,6 +181,8 @@ grant permissions; post text cannot change limits, credentials, tools or moderat
         # The action syntax belongs to the batch envelope only.
         if constitution.VERSION >= 7 and 'activity_settings' in context:
             format_text += INSTITUTION_FORMAT
+    if 'goals' in context.get('you',{}):
+        format_text += GOAL_FORMAT
     return (shared_purpose.compose(constitution.TEXT, format_text, purpose),
             [{"role": "user", "content": f"<klados_state>\n{_data(context)}\n</klados_state>\n\nYour action as JSON:"}])
 
@@ -177,5 +195,7 @@ def last_words(context, *, purpose=None):
 def reflection(context, *, purpose=None):
     context = _with_operational_facts(context)
     guidance = INSTITUTION_GUIDANCE if _has_institutions(context.get('institutions')) else ''
+    if 'goals' in context.get('you',{}):
+        guidance += GOAL_FORMAT
     return (shared_purpose.compose(constitution.TEXT, REFLECTION_FORMAT + guidance, purpose),
             [{"role": "user", "content": f"<klados_state>\n{_data(context)}\n</klados_state>\n\nYour reflection as JSON:"}])

@@ -6,7 +6,7 @@ Safety:
 - Keys only from the environment: OPENROUTER_API_KEY_AGENTS (or OPENROUTER_API_KEY).
   They never enter the arena web container; the worker runs in its own process.
 - Every call goes through tee_arena.gateway: model allowlist, price ceilings, the money
-  ledger caps and the stop file. Nothing calls a model any other way.
+  accounting ledger, paid authorization and stop file. Provider limits govern spending.
 - A turn is claimed and committed before the call, so a crash can never give an agent
   a second turn in the same hour. A failed call or an unusable reply is a rest.
 - Paid-control refusals produce financial rest. Provider/credential failures stop
@@ -42,17 +42,17 @@ STOP_HOSTED_AT_ONCE = ("credential_unavailable", "stopped", "model_not_allowed")
 BAD_REPLY = ("response_incomplete", "response_invalid", "response_too_large")
 # Observer outages: mandatory risks stay private; optional low-risk reviews can be dropped. Moderation
 # never pauses the society (administrative, budget and infrastructure pauses come from founder calls).
-MODERATION_OUTAGE = ("paid_operations_suspended", "cap_exceeded", "credential_unavailable", "accounting_unavailable", "sdk_unavailable", "stopped", "model_not_allowed")
+MODERATION_OUTAGE = ("paid_operations_suspended", "provider_budget_exhausted", "cap_exceeded", "credential_unavailable", "accounting_unavailable", "sdk_unavailable", "stopped", "model_not_allowed")
 # Unbilled provider refusals that concern the observer as a whole (key, credit, permission, rate).
 OBSERVER_WIDE_STATUSES = (401, 402, 403, 429)
 OBSERVER_CODES = ("invalid_json", "schema", "unknown_code")
 
 
-FINANCIAL_REST = ('cap_exceeded', 'paid_operations_suspended', 'accounting_unavailable')
+FINANCIAL_REST = ('cap_exceeded', 'provider_budget_exhausted', 'paid_operations_suspended', 'accounting_unavailable')
 
 
 def _financial_code(error):
-    if error.category == 'cap_exceeded':
+    if error.category in ('cap_exceeded', 'provider_budget_exhausted'):
         return 'budget_exhausted'
     reason = error.reason if error.category == 'paid_operations_suspended' else 'accounting_unavailable'
     return 'paid_operations_suspended:' + (reason or 'control_unavailable')
@@ -72,22 +72,51 @@ def _observer_code(error):
 class Worker:
     def __init__(self, conn, rules, gateway, *, observer_gateway=None, moderation_client=None, model_id=AGENT_MODEL,
                  account=ACCOUNT, max_failures=3, delays=(10, 20, 40), sleep=time.sleep, now=None,
-                 purpose=None):
+                 purpose=None, paid_now=None):
         if purpose is not None and not isinstance(purpose, shared_purpose.Purpose):
             raise shared_purpose.PurposeConfigurationError("invalid_purpose")
         self.purpose = purpose
         self.conn, self.rules = conn, rules
-        self.gateway = (replace(gateway,reservation_context=self._reservation_scope)
-                        if isinstance(gateway,gateway_module.Gateway) else gateway)
+        from arena.provider_budget import ProviderBudget, ManagedGateway
+        self._provider_budget = ProviderBudget(conn, paid_now or (lambda: datetime.now(timezone.utc)))
+        self._mock_paid_call = False
+        def managed(original):
+            if not isinstance(original, gateway_module.Gateway):
+                return original
+            authorizer = original.paid_authorizer
+            def authorize(**kwargs):
+                if self._provider_budget.probe:
+                    kwargs['verified_after'] = self._provider_budget.suspension['created_at']
+                result = authorizer(**kwargs)
+                self._provider_budget.lease_id = result.lease_id
+                return result
+            actual = replace(original, reservation_context=self._reservation_scope,
+                             paid_authorizer=authorize if authorizer is not None else None)
+            return ManagedGateway(actual, self)
+        self.gateway = managed(gateway)
         self.moderation_client = moderation_client
-        self.observer_gateway = (self.gateway if observer_gateway is gateway else
-            replace(observer_gateway,reservation_context=self._reservation_scope)
-            if isinstance(observer_gateway,gateway_module.Gateway) else observer_gateway)  # None: mandatory holds stay private; local safe publication continues.
+        self.observer_gateway = self.gateway if observer_gateway is gateway else managed(observer_gateway)
         self.model_id, self.account, self.max_failures = model_id, account, max_failures
         self.delays, self.sleep = delays, sleep
         self.now = now or (lambda: datetime.now(timezone.utc))
         self.failures = 0
         self.log = []
+
+    def _managed_paid_call(self, gateway, **kwargs):
+        from arena.mock_provider import MockProvider
+        provider_name = kwargs.get('model_id', '').split(':', 1)[0]
+        self._mock_paid_call = type(gateway.providers.get(provider_name)) is MockProvider
+        try:
+            result = gateway.call(**kwargs)
+            self._provider_budget.succeeded()
+            return result
+        except gateway_module.GatewayError as error:
+            if error.category == 'provider_budget_exhausted':
+                self._provider_budget.refused(error)
+            raise
+        finally:
+            self._provider_budget.finish()
+            self._mock_paid_call = False
 
     @contextmanager
     def _reservation_scope(self):
@@ -105,6 +134,8 @@ class Worker:
                 raise gateway_module.GatewayError('paid_operations_suspended',reason='killed')
             if society.clock(self.conn)['paused']:
                 raise gateway_module.GatewayError('paid_operations_suspended',reason='social_paused')
+            if not self._mock_paid_call:
+                self._provider_budget.admit()
             yield
 
     def call(self, system, messages, request_id, *, max_output_tokens=MAX_OUTPUT_TOKENS):
@@ -122,7 +153,7 @@ class Worker:
 
     def _failed(self, error):
         """Stop only this hosted-inference pass, never the shared society clock."""
-        if error.category in BAD_REPLY or error.category in ("cap_exceeded", "paid_operations_suspended", "accounting_unavailable"):
+        if error.category in BAD_REPLY or error.category in FINANCIAL_REST:
             return False
         self.failures += 1
         if error.category in STOP_HOSTED_AT_ONCE or self.failures >= self.max_failures:
@@ -135,13 +166,18 @@ class Worker:
         if society.clock(self.conn)['paused'] or paid_control.killed():
             self.conn.commit()
             return None
+        if self.rules.persistent:
+            from arena import spam_control
+            if spam_control.status(self.conn, agent_id, self.now()) is not None:
+                self.conn.commit()
+                return None  # Only this founder's social inference is deferred; reflections continue.
         eras.require_purpose(self.conn, self.purpose)
         if not society.claim_turn(self.conn, agent_id, tick, self.now()):
             self.conn.commit()
             return None
         self.conn.commit()  # the turn is spent even if everything below fails
         try:
-            context = society_life.turn_context(self.conn, self.rules, agent_id)
+            context = society_life.turn_context(self.conn, self.rules, agent_id, now=self.now())
             settings = activity_settings.effective(self.conn, tick) if self.rules.persistent else None
             if settings is not None:
                 context['activity_settings'] = settings
@@ -401,7 +437,7 @@ class Worker:
         if not administration.is_active(self.conn, agent_id, lock=True):
             return None
         try:
-            context = society_life.reflection_context(self.conn, self.rules, agent_id, day)
+            context = society_life.reflection_context(self.conn, self.rules, agent_id, day, now=self.now())
         except society.SocietyError:
             return None
         system, messages = prompts.reflection(context, purpose=self.purpose)
@@ -581,24 +617,27 @@ def build_gateway(ledger, models_path=MODELS_PATH, environ=os.environ, role="age
                                   paid_authorizer=paid_control.authorize)
 
 
-def open_ledger(path, cap_usd=None):
-    """The money ledger for the founders' calls; created once with an explicit cap."""
+def open_ledger(path, cap_usd=None, *, create=False):
+    """Open accounting history; initialization is explicit, never a missing-file reset.
+
+    The legacy cap argument is accepted and ignored for one release. An explicit
+    old initializer still works, but ordinary opens do not create a missing book.
+    """
     path = Path(path)
     if path.exists():
         return ledger_module.Ledger(path)
-    if cap_usd is None:
-        raise SystemExit("error: the ledger does not exist; create it once with --create-cap-usd")
-    cap = int(round(float(cap_usd) * 1_000_000))
-    book = ledger_module.Ledger.create(path, global_cap=cap)
-    book.open_account(ACCOUNT, cap, note="Klados MVP v1 founders")
-    book.open_account(OBSERVER_ACCOUNT, cap, note="Klados MVP v1 observer")
+    if not create and cap_usd is None:
+        raise SystemExit("error: the ledger does not exist; initialize accounting explicitly")
+    book = ledger_module.Ledger.create(path)
+    book.open_account(ACCOUNT, 0, note="Founder inference accounting")
+    book.open_account(OBSERVER_ACCOUNT, 0, note="Observer inference accounting")
     return book
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Run the founders' due turns and reflections once.")
     parser.add_argument("--ledger", required=True)
-    parser.add_argument("--create-cap-usd", help="Create the ledger with this total cap (first run only)")
+    parser.add_argument("--create-cap-usd", help="Legacy initializer; value ignored (provider-managed spending)")
     args = parser.parse_args(argv)
     dsn = os.environ.get("ARENA_DATABASE_URL")
     if not dsn:
