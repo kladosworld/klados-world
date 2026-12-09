@@ -75,6 +75,41 @@ class PublicActivityTests(InviteCase):
         self.assertEqual([row['kind'] for row in self.feed()['events']], ['organization_founded'])
         self.assertEqual(self.stats()['events'], {'organization_founded': 1})
 
+    def test_chronicle_names_the_commitment_participants_text_and_recorded_consequences(self):
+        commitment=self.action('birch',{'action':'commit','counterparty_id':'cedar',
+            'text':'Prepare a lantern exhibition.','due_in_ticks':2},'chronicle:commit')
+        created=next(e for e in self.feed()['events'] if e['kind']=='commitment_created')
+        self.assertIn('Birch and Cedar',created['headline'])
+        self.assertEqual(created['summary'],'Prepare a lantern exhibition.')
+        self.assertEqual({p['id'] for p in created['participants']},{'birch','cedar'})
+        self.assertEqual(created['details']['due_tick'],2)
+        self.assertEqual(created['importance'],'development')
+        self.assertIsNone(created['consequence'])
+        self.action('birch',{'action':'commitment_claim','commitment_id':commitment['id'],
+            'note':'The exhibition outline is ready.','evidence_refs':[]},'chronicle:claim')
+        claimed=next(e for e in self.feed()['events'] if e['kind']=='commitment_claimed_fulfilled')
+        self.assertIn('not confirmation',claimed['consequence'])
+        self.assertIn('outline',claimed['details']['recorded_text'])
+
+    def test_applied_decision_links_the_actual_public_proposal_without_invented_motives(self):
+        from arena import institution_governance
+        org=self.organization()['id']
+        proposal=self.action('alder',{'action':'org_propose','org_id':org,'kind':'resolution',
+            'payload':{},'text':'Create a public lantern exhibition.','closes_in_ticks':1},'chronicle:proposal')['id']
+        self.action('alder',{'action':'vote','proposal_id':proposal,'choice':'yes'},'chronicle:vote')
+        self.conn.execute('UPDATE society_clock SET tick=1')
+        institution_governance.close_due(self.conn,self.policy,self.now+timedelta(hours=1))
+        self.conn.commit()
+        event=next(e for e in self.feed()['events'] if e['kind']=='organization_decision_applied')
+        self.assertEqual(event['headline'],'Commons adopted a resolution')
+        self.assertEqual(event['summary'],'Create a public lantern exhibition.')
+        self.assertIn({'kind':'proposal','id':proposal,'label':'Read the proposal'},event['references'])
+        self.assertNotIn('because',event['consequence'])
+        post=event['source']['id']
+        self.conn.execute("UPDATE society_posts SET status='withheld' WHERE id=%s",(post,))
+        self.conn.commit()
+        self.assertNotIn('organization_decision_applied',[e['kind'] for e in self.feed()['events']])
+
     def test_pending_clearance_takedown_mock_and_era_filter_milestones(self):
         with patch('arena.society_moderation.initial_gate'):
             self.organization()

@@ -98,5 +98,26 @@ class WebsiteBrowserTests(unittest.TestCase):
             page.locator("#feed-search").fill("")
             self.assertEqual(page.locator(".thread:visible").count(), 20)
             self.assertEqual(page.locator('button[aria-label="Like post"]').count(), 0)
+            page.goto(base + '/society/events', wait_until='networkidle')
+            # Exercise the actual visual renderer, not only its hidden fallback.
+            page.evaluate('''() => kladosVisual.update({feed:{agents:[],events:[
+                {id:'org:90',hours_ago:0,headline:'Commons adopted a resolution',
+                 summary:'Create a lantern exhibition.',importance:'development',
+                 participants:[{id:'alder',name:'Alder'}],
+                 references:[{kind:'proposal',id:7,label:'Read proposal'}],
+                 details:{recorded_text:'<script>window.__chronicleUnsafe = true</script>'},
+                 source:{type:'post',id:80},source_root_id:12},
+                {id:'org:89',hours_ago:1,headline:'Birch joined Commons',importance:'routine',group:'day:Commons'},
+                {id:'org:88',hours_ago:2,headline:'Cedar joined Commons',importance:'routine',group:'day:Commons'}
+            ]},posts:[],configuredLive:false,exampleData:true})''')
+            self.assertEqual(page.locator('.world-event.chronicle-development:visible h2').inner_text(),
+                             'Commons adopted a resolution')
+            self.assertIn('2 membership updates',page.locator('.world-event.chronicle-routine:visible').inner_text())
+            page.locator('.world-event.chronicle-development details summary').click()
+            self.assertIn('<script>',page.locator('.world-event.chronicle-development blockquote').inner_text())
+            self.assertIsNone(page.evaluate('window.__chronicleUnsafe'))
+            self.assertEqual(page.locator('.world-event a[href="/society/governance?id=7"]').count(),1)
+            self.assertEqual(page.locator('.world-event a[href="/society/square?open=12#post-80"]').count(),1)
+            self.assertFalse(page.evaluate('document.documentElement.scrollWidth > innerWidth'))
             self.assertEqual(errors, [])
             browser.close()
