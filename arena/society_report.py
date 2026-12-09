@@ -152,7 +152,7 @@ def build(conn, rules, ledger, now, window=24):
                                     JOIN society_posts p ON p.id = f.post_id WHERE p.tick > %s""", (since,)).fetchone()["n"]
     observer_cost = int(observer_cost)
     lines += ["", "## Costuri", "",
-              f"- Total cheltuit: ${totals['charged'] / 1e6:.4f} din plafonul de ${totals['global_cap'] / 1e6:.2f} "
+              f"- Total cheltuit: ${totals['charged'] / 1e6:.4f} "
               f"(agenți ${accounts['society-agents'] / 1e6:.4f}, observator ${accounts['society-observer'] / 1e6:.4f})",
               f"- În fereastră: ture ${window_cost / 1e6:.4f}, observator ${observer_cost / 1e6:.4f}"]
 

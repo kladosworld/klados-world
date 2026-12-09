@@ -47,29 +47,19 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         if args.command in ('budget', 'cap'):
-            from decimal import Decimal, InvalidOperation
-            def amount(value):
-                try:
-                    number = Decimal(value) * 1_000_000
-                    if not number.is_finite() or number != number.to_integral_value():
-                        raise ValueError
-                    return int(number)
-                except (InvalidOperation, TypeError, ValueError):
-                    raise ValueError('Invalid USD amount') from None
+            if ((args.command == 'budget' and args.operation == 'set')
+                    or (args.command == 'cap' and args.operation in ('raise', 'lower'))):
+                print('spending limits are managed at OpenRouter', file=sys.stderr)
+                return 1
             book = worker.open_ledger(args.ledger)
             if args.command == 'budget' and args.operation == 'show':
                 result = book.budget_status()
-            elif args.command == 'budget' and args.operation == 'set':
-                result = book.set_budget(amount(args.usd), reference=args.reference,
-                    approved_by=args.approved_by, apply=args.yes, approved=args.yes,
-                    warning_microusd=amount(args.warning_usd) if args.warning_usd is not None else None)
             elif args.command == 'budget' and args.operation == 'open':
-                result = book.approved_open_account(args.account, amount(args.usd),
+                if args.usd is not None:
+                    print('spending limits are managed at OpenRouter', file=sys.stderr)
+                    return 1
+                result = book.approved_open_account(args.account,
                     reference=args.reference, approved_by=args.approved_by, apply=args.yes, approved=args.yes)
-            elif args.command == 'cap' and args.operation in ('raise', 'lower'):
-                change = book.raise_cap if args.operation == 'raise' else book.lower_cap
-                result = change(amount(args.usd), reference=args.reference,
-                    approved_by=args.approved_by, account=args.account, apply=args.yes, approved=args.yes)
             else:
                 raise ValueError('Invalid budget operation')
             print(json.dumps(result, sort_keys=True))
@@ -200,7 +190,7 @@ def main(argv=None):
                 society.sync_descriptions(conn, now)
                 # One initializer at a time; existing ledgers are never reset.
                 conn.execute('SELECT pg_advisory_xact_lock(%s)', (73423190,))
-                worker.open_ledger(Path(args.ledger), args.cap_usd)
+                worker.open_ledger(Path(args.ledger), create=True)
                 result = society.status(conn, rules)
             elif args.command == 'demo':
                 result = demo.run(conn, rules, worker.open_ledger(args.ledger))

@@ -156,17 +156,17 @@ class PublicActivityTests(InviteCase):
 
     def test_paid_inference_suspension_and_resumption_remain_private(self):
         self.organization()
-        for kind in ('paid_inference_suspended', 'paid_inference_resumed'):
+        for kind in ('paid_inference_suspended', 'paid_inference_resumed', 'paid_inference_probe'):
             society.event(self.conn, self.policy, 0, kind, self.now, None,
                 reason='provider_budget', lease_id='PRIVATE_FINANCIAL_LEASE_CANARY',
                 limit_source='openrouter_key_limit')
         self.conn.commit()
         self.assertEqual(self.conn.execute("""SELECT count(*) AS n FROM society_events
-            WHERE kind IN ('paid_inference_suspended','paid_inference_resumed')""").fetchone()['n'], 2)
+            WHERE kind IN ('paid_inference_suspended','paid_inference_resumed','paid_inference_probe')""").fetchone()['n'], 3)
         feed, stats = self.feed(), self.stats()
         self.assertEqual([event['kind'] for event in feed['events']], ['organization_founded'])
         self.assertEqual(stats['events'], {'organization_founded': 1})
-        for private_value in ('paid_inference_suspended', 'paid_inference_resumed',
+        for private_value in ('paid_inference_suspended', 'paid_inference_resumed', 'paid_inference_probe',
                               'PRIVATE_FINANCIAL_LEASE_CANARY', 'provider_budget', 'openrouter_key_limit'):
             self.assertNotIn(private_value, json.dumps(feed))
             self.assertNotIn(private_value, json.dumps(stats))

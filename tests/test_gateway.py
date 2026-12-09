@@ -65,14 +65,11 @@ class GatewayTests(unittest.TestCase):
         self.assertGreaterEqual(estimate, 1000 * 15)
         self.assertEqual(self.call(gw).reserved_microusd, estimate)
 
-    def test_cap_refusal_happens_before_the_provider(self):
-        with self.assertRaises(GatewayError) as caught:
-            self.call(self.make(), max_output_tokens=8000, account="agent-1",
-                      messages=[{"role": "user", "content": "x" * 150_000}])
-        self.assertEqual(caught.exception.category, "cap_exceeded")
-        self.assertFalse(caught.exception.sent)
-        self.assertEqual(self.provider.calls, [])
-        self.assertEqual(self.ledger.balance("agent-1")["charged"], 0)
+    def test_historical_caps_do_not_refuse_provider_requests(self):
+        result = self.call(self.make(), max_output_tokens=8000, account="agent-1",
+                           messages=[{"role": "user", "content": "x" * 150_000}])
+        self.assertGreater(result.reserved_microusd, 100_000)
+        self.assertEqual(len(self.provider.calls), 1)
 
     def test_provider_failure_keeps_reservation_and_never_retries(self):
         provider = FakeProvider(error=ConnectionResetError("network detail with secret sk-123"))
@@ -223,8 +220,7 @@ class GatewayTests(unittest.TestCase):
         with self.assertRaises(GatewayError) as caught:
             self.call(self.make(provider))
         self.assertEqual(caught.exception.category, "credential_unavailable")
-        self.assertEqual(self.ledger.balance("agent-1"), {"cap": 200_000, "charged": 0, "reserved": 0,
-                                                          "available": 200_000})
+        self.assertEqual(self.ledger.balance("agent-1"), {"charged": 0, "reserved": 0})
 
     def test_missing_usage_keeps_full_reservation(self):
         provider = FakeProvider(ProviderResponse(text="ok", model="test-model", stop="end",
