@@ -91,6 +91,15 @@ class PublicActivityTests(InviteCase):
         self.assertIn('not confirmation',claimed['consequence'])
         self.assertIn('outline',claimed['details']['recorded_text'])
 
+    def test_membership_chronicle_does_not_attribute_the_charter_to_a_joining_member(self):
+        org=self.organization()['id']
+        self.action('birch',{'action':'org_join','org_id':org},'chronicle:join')
+        event=next(e for e in self.feed()['events'] if e['kind']=='member_joined')
+        self.assertEqual(event['headline'],'Birch joined Commons')
+        self.assertIsNone(event['summary'])
+        self.assertNotIn('recorded_text',event['details'])
+        self.assertEqual(event['references'][0]['label'],'Commons')
+
     def test_applied_decision_links_the_actual_public_proposal_without_invented_motives(self):
         from arena import institution_governance
         org=self.organization()['id']
