@@ -71,3 +71,7 @@ CREATE TRIGGER competition_no_truncate BEFORE TRUNCATE ON society_competitions
  FOR EACH STATEMENT EXECUTE FUNCTION society_settings_immutable();
 CREATE TRIGGER competition_participant_history BEFORE DELETE OR TRUNCATE ON society_competition_participants
  FOR EACH STATEMENT EXECUTE FUNCTION society_settings_immutable();
+-- Bound per-competition/entry reads independently of total historical growth.
+CREATE INDEX society_competition_entry_listing ON society_competition_entries(competition_id,id);
+CREATE INDEX society_competition_entry_members ON society_competition_participants(entry_id,agent_id);
+CREATE INDEX society_competition_result_listing ON society_competition_results(competition_id,id DESC);

@@ -294,6 +294,8 @@ class CompetitionTests(InviteCase):
             self.assertEqual(before,list(upgrade.execute('SELECT * FROM society_agents ORDER BY id')))
             self.assertEqual(notes,list(upgrade.execute('SELECT * FROM society_notes ORDER BY id')))
             self.assertEqual(society.clock(upgrade)['tick'],0)
+            indexes={r['indexname'] for r in upgrade.execute("SELECT indexname FROM pg_indexes WHERE schemaname=current_schema()")}
+            self.assertTrue({'society_competition_entry_listing','society_competition_entry_members','society_competition_result_listing'}<=indexes)
             for table in ('society_competitions','society_competition_entries','society_competition_participants','society_competition_submissions','society_competition_results','society_competition_actions'):
                 self.assertEqual(upgrade.execute(sql.SQL('SELECT count(*) AS n FROM {}').format(sql.Identifier(table))).fetchone()['n'],0)
 
