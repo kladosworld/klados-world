@@ -4,6 +4,12 @@ CREATE TABLE society_privacy_erasures (
  operator_id text NOT NULL, reference text NOT NULL UNIQUE,
  transaction_id xid8 NOT NULL, nonce text NOT NULL, manifest jsonb NOT NULL, created_at timestamptz NOT NULL
 );
+CREATE INDEX society_privacy_manifest ON society_privacy_erasures USING gin ((manifest->'changes') jsonb_path_ops);
+CREATE INDEX society_privacy_transaction ON society_privacy_erasures(transaction_id,nonce);
+CREATE FUNCTION society_erased_version(identifier bigint) RETURNS boolean LANGUAGE sql AS $$
+ SELECT EXISTS(SELECT 1 FROM society_privacy_erasures e WHERE e.manifest->'changes' @>
+ jsonb_build_array(jsonb_build_object('table','society_artifact_versions','key',jsonb_build_object('id',identifier))))
+$$;
 CREATE TRIGGER privacy_audit_immutable BEFORE UPDATE OR DELETE OR TRUNCATE ON society_privacy_erasures
  FOR EACH STATEMENT EXECUTE FUNCTION society_settings_immutable();
 CREATE FUNCTION society_erasure_permitted(tab text, identifier bigint) RETURNS boolean LANGUAGE sql AS $$
@@ -66,26 +72,19 @@ CREATE TRIGGER society_trust_no_rewrite BEFORE UPDATE ON society_trust
  FOR EACH ROW EXECUTE FUNCTION society_trust_erasure_guard();
 CREATE FUNCTION society_no_erased_publication() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
- IF NEW.action='artifact_publish' AND EXISTS(SELECT 1 FROM society_privacy_erasures e,
- jsonb_array_elements(e.manifest->'changes') c WHERE c->>'table'='society_artifact_versions'
- AND c->'key'->>'id'=NEW.version_id::text) THEN RAISE EXCEPTION 'erased draft cannot publish'; END IF;
+ IF NEW.action='artifact_publish' AND society_erased_version(NEW.version_id) THEN RAISE EXCEPTION 'erased draft cannot publish'; END IF;
  RETURN NEW;
 END $$;
 CREATE TRIGGER society_erased_publication BEFORE INSERT ON society_artifact_actions
  FOR EACH ROW EXECUTE FUNCTION society_no_erased_publication();
 CREATE FUNCTION society_no_erased_post_release() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
- IF NEW.status='published' AND EXISTS(SELECT 1 FROM society_institution_texts t,
- society_privacy_erasures e,jsonb_array_elements(e.manifest->'changes') c
- WHERE t.post_id=NEW.id AND t.object_kind='artifact_version' AND c->>'table'='society_artifact_versions'
- AND c->'key'->>'id'=t.object_id::text) THEN RAISE EXCEPTION 'erased content cannot be released'; END IF;
+ IF NEW.status='published' AND EXISTS(SELECT 1 FROM society_institution_texts t WHERE t.post_id=NEW.id AND t.object_kind='artifact_version' AND society_erased_version(t.object_id)) THEN RAISE EXCEPTION 'erased content cannot be released'; END IF;
  RETURN NEW;
 END $$;
 CREATE TRIGGER society_erased_post_release BEFORE UPDATE ON society_posts
  FOR EACH ROW EXECUTE FUNCTION society_no_erased_post_release();
 CREATE FUNCTION society_post_erased(identifier bigint) RETURNS boolean LANGUAGE sql AS $$
- SELECT EXISTS(SELECT 1 FROM society_institution_texts t,society_privacy_erasures e,
- jsonb_array_elements(e.manifest->'changes') c WHERE t.post_id=identifier
- AND t.object_kind='artifact_version' AND c->>'table'='society_artifact_versions'
- AND c->'key'->>'id'=t.object_id::text)
+ SELECT EXISTS(SELECT 1 FROM society_institution_texts t WHERE t.post_id=identifier
+ AND t.object_kind='artifact_version' AND society_erased_version(t.object_id))
 $$;

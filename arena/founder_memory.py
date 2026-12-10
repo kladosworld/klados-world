@@ -32,7 +32,7 @@ def notes_view(conn, agent_id):
 def goals_view(conn, agent_id):
     rows = conn.execute(f'''WITH latest AS (SELECT DISTINCT ON (goal_key)
         goal_key,text,status,reason,tick,id FROM society_goal_events WHERE agent_id=%s
-        AND text<>'[erased]' AND created_at >= {eras.SINCE} ORDER BY goal_key,id DESC)
+        AND created_at >= {eras.SINCE} ORDER BY goal_key,id DESC)
         (SELECT * FROM latest WHERE text<>'[erased]' AND status='active' ORDER BY id DESC LIMIT 3)
         UNION ALL (SELECT * FROM latest WHERE text<>'[erased]' AND status<>'active' ORDER BY id DESC LIMIT 3)
         ORDER BY id DESC''',(agent_id,)).fetchall()

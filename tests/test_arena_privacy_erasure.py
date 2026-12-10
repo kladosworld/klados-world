@@ -141,3 +141,10 @@ class ErasureTests(InviteCase):
    expected_digest=preview['digest'],apply=True,attest=True);self.conn.commit()
   self.assertEqual(self.conn.execute('SELECT body FROM society_private_messages WHERE id=%s',(other,)).fetchone()['body'],'UNRELATED AUTHOR MESSAGE')
   self.assertNotIn(SECRET,str(self.conn.execute('SELECT * FROM society_artifact_versions').fetchall()))
+
+ def test_erased_latest_goal_never_reactivates_an_older_version(self):
+  self.seed()
+  for n,text in enumerate(('UNRELATED OLD GOAL',SECRET)):
+   self.conn.execute("INSERT INTO society_goal_events(agent_id,goal_key,text,status,tick,created_at,event_key) VALUES ('birch','fixed-key',%s,'active',0,%s,%s)",(text,self.now,'test:goal:'+str(n)))
+  self.conn.commit();self.paused();self.apply()
+  self.assertEqual(founder_memory.goals_view(self.conn,'birch')['current'],[])
