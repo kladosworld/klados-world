@@ -279,8 +279,15 @@ class BusyRetryTests(unittest.TestCase):
 
     def test_persistent_state_keeps_one_pending_operation_across_busy_retries(self):
         import tempfile
+        import os
         from unittest.mock import patch
         with tempfile.TemporaryDirectory() as directory:
+            if os.name != 'posix':
+                # The production client intentionally refuses unverified credential
+                # storage here. Linux still executes all persistence/retry assertions.
+                with self.assertRaises(agent_client.AgentError):
+                    agent_client.Client("https://example.com",token="t"*43,state_dir=directory,busy_retries=1)
+                return
             client = agent_client.Client("https://example.com", token="t" * 43, state_dir=directory, busy_retries=1)
             client._sleep = self.slept.append
             with patch.object(client, "_send", side_effect=[self.busy(), self.busy()]) as send:
