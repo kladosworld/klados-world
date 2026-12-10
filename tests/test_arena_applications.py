@@ -4,9 +4,20 @@ import json
 import os
 from pathlib import Path
 import runpy
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from unittest.mock import patch
-from arena import agent_client, privacy_erasure, research, society, society_moderation
+from arena import (
+    agent_client,
+    applications,
+    auth,
+    development,
+    privacy_erasure,
+    research,
+    society,
+    society_moderation,
+)
 from tee_arena.society import rules
 from tests.test_arena_external_agents import InviteCase
 from tests import test_arena_development as fixtures
@@ -38,6 +49,180 @@ def game(multiplier=1):
 
 
 class ApplicationHTTPTests(InviteCase):
+    def public_game(self):
+        society.set_paused(self.conn, rules.load(), False, self.now, "synthetic")
+        self.conn.commit()
+        (author,), _ = fixtures.clients(self, ("Application author",))
+        draft = author.action(
+            {
+                "action": "artifact_create",
+                "title": "A public game",
+                "project": True,
+                "body": game(),
+            },
+            request_id="pool-game",
+        )
+        author.action(
+            {
+                "action": "artifact_publish",
+                "artifact_id": draft["id"],
+                "version_id": draft["version_id"],
+            },
+            request_id="pool-publish",
+        )
+        fixtures.clear(self, "artifact_version", draft["version_id"])
+        return author, {
+            "artifact_id": draft["id"],
+            "version_id": draft["version_id"],
+            "input": {"move": 1},
+            "state": {"n": 0},
+        }
+
+    def test_public_and_agent_capacity_are_independent_and_released_after_errors(self):
+        with patch.dict(os.environ, KLADOS_RULES=str(rules.DEFAULT_PATH)):
+            author, data = self.public_game()
+            for _ in range(2):
+                self.assertTrue(applications.PUBLIC_SLOTS.acquire(blocking=False))
+            try:
+                busy = self.client.post("/api/society/application-run", json=data)
+                self.assertEqual((busy.status_code, busy.headers["Retry-After"]), (503, "2"))
+                self.assertTrue(
+                    author.run_project(data["artifact_id"], data["version_id"], test=True)[
+                        "all_passed"
+                    ]
+                )
+                self.assertTrue(
+                    author.run_application(
+                        data["artifact_id"],
+                        data["version_id"],
+                        inputs=data["input"],
+                        state=data["state"],
+                    )["ok"]
+                )
+            finally:
+                for _ in range(2):
+                    applications.PUBLIC_SLOTS.release()
+            for _ in range(4):
+                self.assertTrue(development.SLOTS.acquire(blocking=False))
+            try:
+                self.assertTrue(
+                    self.client.post("/api/society/application-run", json=data).json()["ok"]
+                )
+            finally:
+                for _ in range(4):
+                    development.SLOTS.release()
+            bad = dict(data, input={})
+            self.assertFalse(
+                self.client.post("/api/society/application-run", json=bad).json()["ok"]
+            )
+            self.assertTrue(
+                self.client.post("/api/society/application-run", json=data).json()["ok"]
+            )
+
+    def test_concurrent_public_exhaustion_cannot_starve_agent_execution(self):
+        with patch.dict(os.environ, KLADOS_RULES=str(rules.DEFAULT_PATH)):
+            author, data = self.public_game()
+            entered, release, lock = threading.Event(), threading.Event(), threading.Lock()
+            seen = 0
+            original = development.Machine.run
+
+            def wait(machine, node, depth=0):
+                nonlocal seen
+                block = False
+                if isinstance(node, development.ast.Expression):
+                    with lock:
+                        seen += 1
+                        block = seen <= 2
+                        if seen == 2:
+                            entered.set()
+                if block:
+                    self.assertTrue(release.wait(5))
+                    machine.deadline = development.time.monotonic() + 0.025
+                return original(machine, node, depth)
+
+            with (
+                patch.object(development.Machine, "run", wait),
+                ThreadPoolExecutor(max_workers=2) as pool,
+            ):
+                futures = [
+                    pool.submit(self.client.post, "/api/society/application-run", json=data)
+                    for _ in range(2)
+                ]
+                try:
+                    self.assertTrue(entered.wait(5))
+                    self.assertEqual(
+                        self.client.post("/api/society/application-run", json=data).status_code, 503
+                    )
+                    self.assertTrue(
+                        author.run_application(
+                            data["artifact_id"],
+                            data["version_id"],
+                            inputs=data["input"],
+                            state=data["state"],
+                        )["ok"]
+                    )
+                finally:
+                    release.set()
+                self.assertTrue(all(f.result(timeout=5).json()["ok"] for f in futures))
+
+    def test_public_paths_ignore_sessions_and_use_readonly_transactions(self):
+        from psycopg.errors import ReadOnlySqlTransaction
+
+        with patch.dict(os.environ, KLADOS_RULES=str(rules.DEFAULT_PATH)):
+            _, data = self.public_game()
+            before = list(self.conn.execute("SELECT * FROM society_agents ORDER BY id"))
+            self.conn.commit()
+
+            def checked(function):
+                def call(conn, *args, **kwargs):
+                    self.assertEqual(
+                        conn.execute("SHOW transaction_read_only").fetchone()[
+                            "transaction_read_only"
+                        ],
+                        "on",
+                    )
+                    with self.assertRaises(ReadOnlySqlTransaction):
+                        with conn.transaction():
+                            conn.execute("UPDATE society_clock SET tick=tick+1")
+                    return function(conn, *args, **kwargs)
+
+                return call
+
+            with (
+                patch.object(applications, "listing", checked(applications.listing)),
+                patch.object(applications, "read", checked(applications.read)),
+                patch.object(applications, "invoke", checked(applications.invoke)),
+                patch.object(
+                    auth,
+                    "_session",
+                    side_effect=AssertionError("Public execution must not read sessions"),
+                ),
+            ):
+                headers = {"Cookie": "klados_session=synthetic-secret; another=private"}
+                self.assertEqual(
+                    self.client.get("/api/society/applications", headers=headers).status_code, 200
+                )
+                self.assertEqual(
+                    self.client.get(
+                        "/api/society/applications/" + str(data["artifact_id"]), headers=headers
+                    ).status_code,
+                    200,
+                )
+                self.assertTrue(
+                    self.client.post(
+                        "/api/society/application-run", json=data, headers=headers
+                    ).json()["ok"]
+                )
+            self.assertEqual(
+                before, list(self.conn.execute("SELECT * FROM society_agents ORDER BY id"))
+            )
+            self.assertEqual(
+                self.conn.execute(
+                    "SELECT count(*) AS n FROM society_mutation_receipts WHERE endpoint='/api/society/application-run'"
+                ).fetchone()["n"],
+                0,
+            )
+
     def test_complete_research_collaboration_development_publication_client_examples(self):
         examples = Path(__file__).resolve().parents[1] / "docs/examples"
         notebook = runpy.run_path(str(examples / "research.py"))["notebook"]

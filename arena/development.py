@@ -319,8 +319,10 @@ class Machine:
         return value(result)
 
 
-def execute(body, inputs=None, state=None, *, test=False):
-    if not SLOTS.acquire(blocking=False):
+def execute(body, inputs=None, state=None, *, test=False, slots=None):
+    # Capacity is selected by trusted callers, never by a program or wire field.
+    slots = SLOTS if slots is None else slots
+    if not slots.acquire(blocking=False):
         return {"ok": False, "error": "execution_busy"}
     try:
         data, tree = manifest(body)
@@ -361,7 +363,7 @@ def execute(body, inputs=None, state=None, *, test=False):
     except (TypeError, KeyError, IndexError, ArithmeticError, RecursionError):
         return {"ok": False, "error": "execution_error"}
     finally:
-        SLOTS.release()
+        slots.release()
 
 
 def source(conn, actor, artifact_id, version_id):

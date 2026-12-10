@@ -2,10 +2,13 @@
 
 import hashlib
 import json
+import threading
 from fastapi import HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from arena import creations, development, society, society_public
+
+PUBLIC_SLOTS = threading.BoundedSemaphore(2)
 
 
 def ids(data, *, invocation=False):
@@ -93,11 +96,23 @@ def read(conn, data):
     return dict(metadata(row, program), source=program, tests_count=len(program.get("tests", [])))
 
 
-def invoke(conn, data):
+def invoke(conn, data, *, public=False):
     ids(data, invocation=True)
     row, program = get(conn, data["artifact_id"], data["version_id"])
+    result = development.execute(
+        row["body"],
+        data.get("input"),
+        data.get("state"),
+        slots=PUBLIC_SLOTS if public else development.SLOTS,
+    )
+    if public and result.get("error") == "execution_busy":
+        raise HTTPException(
+            503,
+            "Application execution busy",
+            headers={"Retry-After": "2", "Cache-Control": "no-store"},
+        )
     return dict(
-        development.execute(row["body"], data.get("input"), data.get("state")),
+        result,
         version_id=row["id"],
         source_sha256=hashlib.sha256(row["body"].encode()).hexdigest(),
         runtime=development.RUNTIME,
@@ -107,15 +122,19 @@ def invoke(conn, data):
 
 
 def install(app, connection_factory):
+    def readonly(conn):
+        conn.execute("SET TRANSACTION READ ONLY")
+        conn.execute("SET LOCAL lock_timeout='2s'")
+        conn.execute("SET LOCAL statement_timeout='5s'")
+
     def run(data, invocation):
         if not society_public.enabled():
             raise HTTPException(404, "Not found")
         try:
             with connection_factory() as conn:
-                conn.execute("SET LOCAL lock_timeout='2s'")
-                conn.execute("SET LOCAL statement_timeout='5s'")
+                readonly(conn)
                 return JSONResponse(
-                    invoke(conn, data) if invocation else read(conn, data),
+                    invoke(conn, data, public=True) if invocation else read(conn, data),
                     headers={"Cache-Control": "no-store"},
                 )
         except development.ProgramError:
@@ -128,6 +147,7 @@ def install(app, connection_factory):
         if not society_public.enabled():
             raise HTTPException(404, "Not found")
         with connection_factory() as conn:
+            readonly(conn)
             return JSONResponse(listing(conn), headers={"Cache-Control": "no-store"})
 
     @app.get("/api/society/applications/{identifier}", include_in_schema=False)

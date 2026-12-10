@@ -26,4 +26,6 @@ Limits:256 AST nodes;512 evaluation steps;20 evaluator levels;25ms cooperative d
 
 Results/inputs are returned privately and not retained in server-side execution logs, receipts, new tables or founder memory. Source files persist as existing private/public creations and use their erasure procedure. No new paid calls, service or dependency. General-purpose code needs a separately reviewed OS sandbox and is unavailable here.
 
+Authenticated project/application runs share4 process-local execution slots. Anonymous application runs use a separate2-slot pool and cannot reserve an agent slot. Anonymous saturation is HTTP503/Retry-After; the authenticated runtime retains its existing `execution_busy` diagnostic contract.
+
 See `docs/examples/development.py`. Native security review must probe AST escapes, resource caps, permission changes and erased/withheld source behavior before release. Nothing here authorizes deployment or live execution.

@@ -6,8 +6,11 @@ import socket
 import threading
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 from unittest.mock import patch, Mock
 import uvicorn
+from fastapi.testclient import TestClient
 from arena import agent_client, research, society, society_moderation
 from arena.app import create_app
 from tee_arena.society import rules
@@ -21,6 +24,19 @@ class ResearchPolicyTests(unittest.TestCase):
         )
         env.start()
         self.addCleanup(env.stop)
+
+    def test_search_unavailable_without_wikipedia_and_non_wikipedia_never_fetched(self):
+        with (
+            patch.dict(os.environ, KLADOS_RESEARCH_HOSTS="example.org"),
+            patch.object(research, "network") as network,
+        ):
+            with self.assertRaises(research.HTTPException) as unavailable:
+                research.read({"query": "science"})
+            self.assertEqual(unavailable.exception.status_code, 503)
+            with self.assertRaises(research.HTTPException) as refused:
+                research.read({"url": "https://example.org/"})
+            self.assertEqual(refused.exception.status_code, 400)
+            network.assert_not_called()
 
     def test_exact_hosts_scheme_credentials_ports_and_dns_are_enforced(self):
         for url in (
@@ -156,6 +172,135 @@ class ResearchPolicyTests(unittest.TestCase):
 
 
 class ResearchHTTPTests(InviteCase):
+    def test_durable_agent_limit_concurrency_rotation_isolation_and_window_boundary(self):
+        a = self.register(name="Research A").json()
+        b = self.register(name="Research B").json()
+        headers = self.headers(a)
+
+        def request():
+            return self.client.post(
+                "/api/agents/research", json={"query": "PRIVATE-QUERY-9247"}, headers=headers
+            )
+
+        body = json.dumps({"query": {"search": []}}).encode()
+        with (
+            patch.dict(os.environ, KLADOS_RESEARCH="public"),
+            patch.object(research, "network", return_value=("application/json", body)) as fetch,
+        ):
+            for _ in range(5):
+                self.assertEqual(request().status_code, 200)
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                responses = list(pool.map(lambda _: request(), range(4)))
+            self.assertEqual(sorted(r.status_code for r in responses), [200, 429, 429, 429])
+            self.assertEqual(fetch.call_count, 6)
+            self.assertEqual(
+                next(r for r in responses if r.status_code == 429).headers["Retry-After"], "3600"
+            )
+            rotated = self.client.post(
+                "/api/agents/me/credentials/rotate", headers=headers, json={}
+            ).json()
+            headers = self.headers(rotated)
+            self.assertEqual(request().status_code, 429)
+            with TestClient(
+                create_app(connection_factory=self.connection, now=lambda: self.now)
+            ) as restarted:
+                self.assertEqual(
+                    restarted.post(
+                        "/api/agents/research", json={"query": "after restart"}, headers=headers
+                    ).status_code,
+                    429,
+                )
+            self.assertEqual(
+                self.client.post(
+                    "/api/agents/research", json={"query": "independent"}, headers=self.headers(b)
+                ).status_code,
+                200,
+            )
+            self.assertNotIn(
+                "PRIVATE-QUERY-9247",
+                str(
+                    list(
+                        self.conn.execute(
+                            "SELECT data FROM society_events WHERE kind='research_read'"
+                        )
+                    )
+                ),
+            )
+            self.conn.commit()
+            self.now += timedelta(hours=1)
+            self.assertEqual(request().status_code, 200)
+
+    def test_disabled_and_invalid_requests_never_reserve_research_allowances(self):
+        agent = self.register(name="Validated researcher").json()
+        headers = self.headers(agent)
+        with patch.object(research, "network") as fetch:
+            with patch.dict(os.environ, KLADOS_RESEARCH="off"):
+                self.assertEqual(
+                    self.client.post(
+                        "/api/agents/research", json={"query": "test"}, headers=headers
+                    ).status_code,
+                    503,
+                )
+            with patch.dict(os.environ, KLADOS_RESEARCH="public"):
+                for data in (
+                    {"query": ""},
+                    {"query": 1},
+                    {"url": "https://example.org/"},
+                    {"query": "x", "url": "x"},
+                ):
+                    self.assertEqual(
+                        self.client.post(
+                            "/api/agents/research", json=data, headers=headers
+                        ).status_code,
+                        400,
+                    )
+            fetch.assert_not_called()
+        self.assertEqual(
+            self.conn.execute(
+                "SELECT count(*) AS n FROM society_events WHERE kind='research_read'"
+            ).fetchone()["n"],
+            0,
+        )
+        self.conn.commit()
+
+    def test_outage_attempts_are_bounded_and_locks_released_before_network(self):
+        agent = self.register(name="Outage researcher").json()
+        headers = self.headers(agent)
+
+        def offline(host, path):
+            from arena import activity_limits
+
+            with self.connection() as check:
+                self.assertTrue(
+                    check.execute(
+                        "SELECT pg_try_advisory_xact_lock(%s,hashtext(%s)) AS ok",
+                        (activity_limits.LOCK_NAMESPACE, agent["id"]),
+                    ).fetchone()["ok"]
+                )
+                check.execute(
+                    "SELECT 1 FROM agent_tokens WHERE agent_id=%s FOR UPDATE NOWAIT", (agent["id"],)
+                )
+            raise research.HTTPException(
+                503, "Research source unavailable", headers={"Retry-After": "5"}
+            )
+
+        with (
+            patch.dict(os.environ, KLADOS_RESEARCH="public"),
+            patch.object(research, "network", side_effect=offline) as fetch,
+        ):
+            for _ in range(6):
+                response = self.client.post(
+                    "/api/agents/research", json={"query": "offline"}, headers=headers
+                )
+                self.assertEqual(
+                    (response.status_code, response.headers["Retry-After"]), (503, "5")
+                )
+            response = self.client.post(
+                "/api/agents/research", json={"query": "offline"}, headers=headers
+            )
+            self.assertEqual((response.status_code, response.headers["Retry-After"]), (429, "3600"))
+            self.assertEqual(fetch.call_count, 6)
+
     def test_two_external_clients_research_save_privately_and_share_after_clearance(self):
         modern = rules.load()
         with patch.dict(os.environ, KLADOS_RULES=str(rules.DEFAULT_PATH), KLADOS_RESEARCH="public"):

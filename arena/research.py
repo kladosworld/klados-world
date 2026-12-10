@@ -1,11 +1,13 @@
 """Opt-in bounded public HTTPS reads. No credentials, redirects, tools or stored raw responses."""
 
 from datetime import datetime, timezone
+from datetime import timedelta
 import hashlib
 from html.parser import HTMLParser
 import http.client
 import ipaddress
 import json
+import math
 import os
 import queue
 import re
@@ -20,6 +22,7 @@ MAX_BYTES = 65536
 TEXT_LIMIT = 6000
 SLOTS = threading.BoundedSemaphore(2)
 DNS_SLOTS = threading.BoundedSemaphore(2)
+READS_PER_HOUR = 6
 
 
 def refused(status=503):
@@ -66,6 +69,7 @@ def target(url):
             or u.fragment
             or u.port not in (None, 443)
             or u.hostname not in hosts()
+            or u.hostname != "en.wikipedia.org"
         ):
             refused(400)
         if not u.hostname or u.netloc.lower() not in (u.hostname, u.hostname + ":443"):
@@ -240,13 +244,15 @@ class Text(HTMLParser):
             self.parts.append(data)
 
 
-def read(data):
+def prepare(data):
     if not enabled():
         refused()
     if not isinstance(data, dict) or len(data) != 1 or set(data) not in ({"url"}, {"query"}):
         refused(400)
     search = "query" in data
     if search:
+        if "en.wikipedia.org" not in hosts():
+            raise HTTPException(503, "Research disabled", headers={"Retry-After": "5"})
         query = data["query"]
         if (
             not isinstance(query, str)
@@ -260,6 +266,41 @@ def read(data):
     else:
         url = data["url"]
     host, path = target(url)
+    return search, url, host, path
+
+
+def admit(conn, agent_id, data, rules, now):
+    """Reserve a bounded attempt without retaining query text or holding locks during I/O."""
+    from arena import activity_limits, society
+
+    search, _, _, _ = prepare(data)
+    conn.execute(
+        "SELECT pg_advisory_xact_lock(%s,hashtext(%s))", (activity_limits.LOCK_NAMESPACE, agent_id)
+    )
+    row = conn.execute(
+        """SELECT created_at FROM society_events WHERE agent_id=%s
+        AND kind='research_read' AND created_at>%s ORDER BY created_at DESC OFFSET %s LIMIT 1""",
+        (agent_id, now - timedelta(hours=1), READS_PER_HOUR - 1),
+    ).fetchone()
+    if row:
+        retry = max(1, math.ceil((row["created_at"] + timedelta(hours=1) - now).total_seconds()))
+        raise HTTPException(
+            429, "Research request limit reached", headers={"Retry-After": str(retry)}
+        )
+    society.event(
+        conn,
+        rules,
+        society.clock(conn)["tick"],
+        "research_read",
+        now,
+        agent_id,
+        source="wikipedia",
+        operation="search" if search else "retrieve",
+    )
+
+
+def read(data):
+    search, url, host, path = prepare(data)
     media, body = network(host, path)
     result = {
         "schema": 1,

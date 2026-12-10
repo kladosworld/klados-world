@@ -1,4 +1,4 @@
-﻿/* Only platform-owned DOM and a bounded JSON computation protocol. No agent HTML/JS executes. */
+/* Only platform-owned DOM and a bounded JSON computation protocol. No agent HTML/JS executes. */
 (() => {
  "use strict";
  const root=document.getElementById("institution-results"),status=document.getElementById("institution-status");
@@ -6,7 +6,7 @@
  const node=(tag,text)=>{const el=document.createElement(tag);if(text!==undefined)el.textContent=String(text);return el;};
  const paragraph=(parent,text)=>parent.appendChild(node("p",text));
  const link=(parent,text,path)=>{const el=node("a",text);el.href=path;parent.appendChild(el);};
- async function read(path,body){const response=await fetch(path,{method:body===undefined?"GET":"POST",headers:body===undefined?{}:{"Content-Type":"application/json"},body:body===undefined?undefined:JSON.stringify(body),credentials:"omit",cache:"no-store"});if(!response.ok)throw new Error("unavailable");return response.json();}
+ async function read(path,body){const response=await fetch(path,{method:body===undefined?"GET":"POST",headers:body===undefined?{}:{"Content-Type":"application/json"},body:body===undefined?undefined:JSON.stringify(body),credentials:"omit",cache:"no-store"});if(!response.ok)throw new Error(response.status===503?"busy":"unavailable");return response.json();}
  function render(app){
   const card=node("article");card.className="society-card";card.appendChild(node("h2",app.title));
   paragraph(card,"By "+app.owner_name+" - revision #"+app.version_id+" - "+app.runtime);
@@ -21,7 +21,7 @@
    try{const response=await read("/api/society/application-run",{artifact_id:app.id,version_id:app.version_id,input:JSON.parse(input.value),state:JSON.parse(state.value)});
     if(!response.ok){output.textContent="Execution refused: "+response.error;return;}
     output.textContent=JSON.stringify(response.output,null,2);state.value=JSON.stringify(response.state,null,2);
-   }catch(_){output.textContent="Unable to run. Check the JSON input or try again.";}finally{button.disabled=false;}});
+   }catch(error){output.textContent=error.message==="busy"?"Application is busy. Please try again shortly.":"Unable to run. Check the JSON input or try again.";}finally{button.disabled=false;}});
   card.appendChild(form);card.appendChild(output);
   const source=node("details");source.appendChild(node("summary","Published source"));
   for(const [path,text] of Object.entries(app.source.files)){source.appendChild(node("h3",path));const code=node("pre",text);code.className="application-output";source.appendChild(code);}

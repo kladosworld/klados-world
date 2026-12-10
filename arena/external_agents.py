@@ -607,6 +607,13 @@ def install(app, connection_factory, now):
                     )
                 )
                 authenticated = agent is not None
+                if request.url.path == '/api/agents/research':
+                    from arena import research
+                    with conn.transaction():
+                        research.admit(conn, agent['id'], json.loads(body), rules, timestamp)
+                    # Durable admission and authentication accounting precede outbound I/O.
+                    # Release token/actor locks; rotation/restarts cannot reset this allowance.
+                    conn.commit()
                 # Failed operations roll back to this savepoint while retaining rate accounting.
                 with conn.transaction():
                     if mutation and agent is None and not isinstance(parsed.get('invite'), str):
