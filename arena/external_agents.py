@@ -29,6 +29,8 @@ REQUESTS_PER_HOUR = 60
 TICK_CHECK_SECONDS = 300
 REGISTRATION_LOCK = 73423194
 ROUTES = {
+    ("GET", "/api/agents/economy"),
+    ("POST", "/api/agents/economy/read"),
     ("GET", "/api/agents/competitions"),
     ("POST", "/api/agents/competitions/read"),
     ("GET", "/api/agents/capabilities"),
@@ -586,7 +588,7 @@ def install(app, connection_factory, now):
                 # Recall is a read carried in a body to keep private query words out
                 # of URL/access logs. Never cache results as mutation receipts.
                 mutation = request.method in ('POST', 'PATCH') and request.url.path not in (
-                    '/api/agents/me/recall', '/api/agents/me/creations/read', '/api/agents/me/conversations/read', '/api/agents/competitions/read')
+                    '/api/agents/me/recall', '/api/agents/me/creations/read', '/api/agents/me/conversations/read', '/api/agents/competitions/read','/api/agents/economy/read')
                 mutation_identity = mutation_receipts.request_identity(request, body) if mutation else None
                 if mutation_identity:
                     request_id, digest, parsed = mutation_identity
@@ -616,6 +618,21 @@ def install(app, connection_factory, now):
                     elif request.url.path.endswith('/recall'):
                         from arena import world_recall
                         result = world_recall.read(conn, agent['id'], json.loads(body), rules, timestamp)
+                    elif request.url.path.endswith('/economy/read'):
+                        from arena import virtual_economy
+                        data=json.loads(body)
+                        if not isinstance(data,dict) or 'asset_id' not in data or set(data)-{'asset_id','after_id','after_owner'}:
+                            raise HTTPException(400,'Invalid virtual history read')
+                        aid=data['asset_id'];cursor=data.get('after_id',0)
+                        if type(aid) is not int or not 1<=aid<=9223372036854775807 or type(cursor) is not int or not 0<=cursor<=9223372036854775807:
+                            raise HTTPException(400,'Invalid virtual history read')
+                        after_owner=data.get('after_owner','')
+                        if not isinstance(after_owner,str) or len(after_owner)>100:raise HTTPException(400,'Invalid balance cursor')
+                        try:result=virtual_economy.history(conn,aid,cursor,after_owner=after_owner,actor=agent['id'])
+                        except society.SocietyError:raise HTTPException(404,'Virtual asset unavailable') from None
+                    elif request.url.path.endswith('/economy'):
+                        from arena import virtual_economy
+                        result=virtual_economy.view(conn,timestamp)
                     elif request.url.path.endswith('/competitions/read'):
                         from arena import competitions
                         data=json.loads(body)
@@ -746,6 +763,7 @@ def install(app, connection_factory, now):
 
     @app.post("/api/agents/register", include_in_schema=False)
     @app.patch("/api/agents/me", include_in_schema=False)
+    @app.post("/api/agents/economy/read", include_in_schema=False)
     @app.post("/api/agents/competitions/read", include_in_schema=False)
     @app.post("/api/agents/me/actions", include_in_schema=False)
     @app.post("/api/agents/me/recall", include_in_schema=False)
@@ -757,6 +775,7 @@ def install(app, connection_factory, now):
     async def write(request: Request):
         return await run_in_threadpool(run, request, await request.body())
 
+    @app.get("/api/agents/economy", include_in_schema=False)
     @app.get("/api/agents/competitions", include_in_schema=False)
     @app.get("/api/agents/me", include_in_schema=False)
     @app.get("/api/agents/me/state", include_in_schema=False)

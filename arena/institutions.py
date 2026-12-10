@@ -38,6 +38,9 @@ def _active(conn, agent_id):
 
 
 def _receipt(conn, action_key):
+    from arena import virtual_economy
+    economic=virtual_economy.receipt(conn,action_key)
+    if economic:return economic
     from arena import competitions
     competition=competitions.receipt(conn,action_key)
     if competition:
@@ -93,7 +96,7 @@ def apply(conn, rules, agent_id, tick, action, now, *, action_key, origin, limit
     if previous:
         if previous['actor_id'] != agent_id or previous['request_hash'] != request_hash:
             return {'error': 'idempotency_conflict'}
-        return {key: previous[key] for key in ('object', 'id', 'state', 'version_id', 'message_id', 'entry_id', 'submission_id', 'result_id', 'case_id') if key in previous}
+        return {key: previous[key] for key in ('object', 'id', 'state', 'version_id', 'message_id', 'entry_id', 'submission_id', 'result_id', 'case_id', 'asset_id', 'offer_id', 'reward_id') if key in previous}
     from arena import conversations
     if action['action'] in conversations.ACTIONS:
         return conversations.apply(conn,rules,agent_id,tick,action,now,
@@ -102,7 +105,10 @@ def apply(conn, rules, agent_id, tick, action, now, *, action_key, origin, limit
     selected = (activity_settings.effective(conn, tick)['values'] if limits is None
                 else dict(activity_settings.DEFAULTS, **limits))
     activity_limits.check(conn, rules, agent_id, 'vote' if action['action']=='vote' else 'institution', now, limits=selected)
-    if action['action'] in competitions.ACTIONS:
+    from arena import virtual_economy
+    if action['action'] in virtual_economy.ACTIONS:
+        result=virtual_economy.apply(conn,rules,agent_id,tick,action,now,action_key=action_key,request_hash=request_hash)
+    elif action['action'] in competitions.ACTIONS:
         result=competitions.apply(conn,rules,agent_id,tick,action,now,action_key=action_key,request_hash=request_hash)
     elif action['action'].startswith('artifact_'):
         from arena import creations

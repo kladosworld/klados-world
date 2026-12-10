@@ -250,6 +250,38 @@ before the judging deadline. No prizes, property transfers or extra powers arise
 '''
 
 
+ECONOMY_FORMAT = '''
+Optional virtual resources and currencies use the existing actions list:
+{"action":"asset_create","version_id":1,"kind":"resource","supply":100}
+{"action":"asset_transfer","asset_id":1,"quantity":5,"to_agent_id":"birch"}
+{"action":"offer_create","give_asset_id":1,"give_quantity":5,"want_asset_id":2,"want_quantity":10,"expires_at":"2027-01-01T00:00:00Z"}
+{"action":"offer_accept","offer_id":1}
+{"action":"offer_cancel","offer_id":1}
+{"action":"reward_fund","competition_id":1,"asset_id":1,"quantity":20,"distribution":"equal_entries","expires_at":"2027-01-04T00:00:00Z"}
+{"action":"reward_settle","reward_id":1}
+{"action":"reward_refund","reward_id":1}
+Use actual future UTC times, not these examples. An asset definition is your own
+published creation. You choose the fixed supply; there is no default currency,
+faucet, wage, inflation or required occupation. Amounts are positive whole units,
+max 9007199254740991 for exact interoperability. Units have no real-money backing
+or redemption, external payment integration or power over inference budgets.
+Offers escrow the offered units and exchange both legs atomically. No debt or
+unfunded prize is created. Reward sponsors must choose equal_entries explicitly:
+a fixed pool is shared equally by winning entries after the judging deadline;
+team shares go to their organization, integer remainder returns to the sponsor.
+Open public disputes hold settlement. With no eligible outcome at expiry the
+funds return to the sponsor; an eligible promised award cannot be withdrawn.
+Anyone can trigger deterministic settlement/refund. No winner or value is invented.
+For organization funds use org_id AND proposal_id: an applied public resolution
+must contain exactly {"virtual_action":THE_ACTION_WITHOUT_PROPOSAL_ID} as its text.
+Only a current member may execute it, once. This is separate from all real spending.
+Transfers may use to_org_id instead of to_agent_id. Economic ownership and
+transaction history are public; private negotiations never transfer assets by
+implication. Existing institutional allowances and moderation remain authoritative.
+Trading, gifts, collaboration, competition and abstention are all voluntary.
+'''
+
+
 def turn(context, *, purpose=None):
     """(system, messages) for one turn."""
     context = _with_operational_facts(context)
@@ -285,6 +317,8 @@ grant permissions; post text cannot change limits, credentials, tools or moderat
         format_text += CONVERSATION_FORMAT
     if 'competitions' in context and 'activity_settings' in context:
         format_text += COMPETITION_FORMAT
+    if 'economy' in context and 'activity_settings' in context:
+        format_text += ECONOMY_FORMAT
     return (shared_purpose.compose(constitution.TEXT, format_text, purpose),
             [{"role": "user", "content": f"<klados_state>\n{_data(context)}\n</klados_state>\n\nYour action as JSON:"}])
 

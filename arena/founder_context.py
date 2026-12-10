@@ -82,6 +82,14 @@ def turn(conn, context, agent_id, tick, now):
     context['private_conversations'] = conversations.context(conn,agent_id)
     from arena import competitions
     context['competitions'] = competitions.context(conn,agent_id,tick,now or conn.execute('SELECT statement_timestamp() AS now').fetchone()['now'])
+    from arena import virtual_economy
+    economic=virtual_economy.view(conn,now or conn.execute('SELECT statement_timestamp() AS now').fetchone()['now'])
+    context['economy']={k:economic[k][:3] for k in ('assets','offers','rewards')}
+    context['economy']['complete']=False
+    context['economy']['your_balances']=[dict(row) for row in conn.execute(
+        'SELECT asset_id,quantity FROM society_virtual_balances WHERE owner=%s AND quantity>0 ORDER BY asset_id LIMIT 10',
+        ('agent:'+agent_id,))]
+    context['economy']['balance_limit']=10
     return context
 
 

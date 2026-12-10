@@ -75,6 +75,13 @@ def _entry(conn,c,actor,*,membership=True):
     return row
 
 
+def winner_conflict(conn,result,actor):
+    """A winning participant cannot supply an independent judging endorsement."""
+    return bool(result['winners']) and conn.execute(
+        'SELECT 1 FROM society_competition_participants WHERE entry_id=ANY(%s) AND agent_id=%s LIMIT 1',
+        (list(result['winners']),actor)).fetchone() is not None
+
+
 def _sources(conn,r):
     version(conn,r['version_id'])
     for identifier in r['evidence']:
@@ -178,6 +185,7 @@ def apply(conn,rules,actor,tick,action,now,*,action_key,request_hash):
                 VALUES (%s,%s,%s,%s,%s,%s,%s) RETURNING id''',(c['id'],actor,trial['version_id'],trial['winners'],trial['evidence'],c['result_id'],now)).fetchone()['id']
             outcome.update(result_id=result_id,state='proposed')
         elif kind=='competition_endorse':
+            if winner_conflict(conn,r,actor):fail()
             if actor not in c['judges'] or not c['closes_at']<=now<c['judging_closes_at'] or r['supersedes_id']!=c['result_id']:fail()
             _sources(conn,r)
             if conn.execute("SELECT 1 FROM society_competition_actions WHERE result_id=%s AND actor_id=%s AND action='competition_endorse'",(r['id'],actor)).fetchone():fail()

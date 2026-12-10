@@ -391,6 +391,18 @@ def install(app, connection_factory, now):
             raise HTTPException(404, 'Not found')
         return rows[0]
 
+    @app.get('/api/society/economy', include_in_schema=False)
+    def get_economy():
+        from arena import virtual_economy
+        return read(lambda conn:virtual_economy.view(conn,now()))
+
+    @app.get('/api/society/economy/history/{identifier}', include_in_schema=False)
+    def get_virtual_history(identifier: int, after_id: int=0, after_owner: str=''):
+        from arena import virtual_economy
+        if not 1<=identifier<=9223372036854775807 or not 0<=after_id<=9223372036854775807 or len(after_owner)>100:
+            raise HTTPException(400,'Invalid virtual history request')
+        return read(lambda conn:virtual_economy.history(conn,identifier,after_id,after_owner=after_owner))
+
     @app.get('/api/society/competitions', include_in_schema=False)
     def get_competitions(before_id: int=9223372036854775807):
         from arena import competitions

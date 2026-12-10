@@ -29,6 +29,7 @@ INSTITUTION_ACTIONS = (
     'conversation_message', 'conversation_close', 'conversation_block', 'conversation_unblock',
     'competition_create', 'competition_enter', 'competition_withdraw', 'competition_submit',
     'competition_result', 'competition_endorse', 'competition_dispute',
+    'asset_create','asset_transfer','offer_create','offer_accept','offer_cancel','reward_fund','reward_settle','reward_refund',
 )
 PROPOSAL_EFFECTS = (
     'admit_member', 'remove_member', 'assign_role', 'revoke_role', 'change_leader',
@@ -283,6 +284,13 @@ def institution_fields():
         'competition_result': ({'competition_id','version_id','winner_entry_ids','evidence_version_ids'}, {'supersedes_id'}),
         'competition_endorse': ({'result_id'}, set()),
         'competition_dispute': ({'result_id','case_id'}, set()),
+        'asset_create': ({'version_id','kind','supply'},{'org_id','proposal_id'}),
+        'asset_transfer': ({'asset_id','quantity'},{'to_agent_id','to_org_id','org_id','proposal_id'}),
+        'offer_create': ({'give_asset_id','give_quantity','want_asset_id','want_quantity','expires_at'},{'org_id','proposal_id'}),
+        'offer_accept': ({'offer_id'},{'org_id','proposal_id'}),
+        'offer_cancel': ({'offer_id'},{'org_id','proposal_id'}),
+        'reward_fund': ({'competition_id','asset_id','quantity','distribution','expires_at'},{'org_id','proposal_id'}),
+        'reward_settle': ({'reward_id'},set()), 'reward_refund': ({'reward_id'},set()),
     }
 
 
@@ -295,6 +303,34 @@ def validate_institution(reply):
     if not required <= set(reply) or set(reply) - required - optional - {'action'}:
         raise DecisionError('schema')
     result = {'action': action}
+    if action in ('asset_create','asset_transfer','offer_create','offer_accept','offer_cancel','reward_fund','reward_settle','reward_refund'):
+        for key in ('version_id','asset_id','org_id','proposal_id','to_org_id','give_asset_id','want_asset_id','offer_id','reward_id','competition_id'):
+            if key in reply:
+                result[key]=_post_id(reply[key])
+                if result[key]>9223372036854775807:raise DecisionError(key)
+        for key in ('supply','quantity','give_quantity','want_quantity'):
+            if key in reply:
+                result[key]=_post_id(reply[key])
+                if result[key]>9007199254740991:raise DecisionError(key)
+        if 'kind' in reply:
+            if reply['kind'] not in ('currency','resource'):raise DecisionError('kind')
+            result['kind']=reply['kind']
+        if action=='asset_transfer':
+            if ('to_agent_id' in reply)==('to_org_id' in reply):raise DecisionError('destination')
+            if 'to_agent_id' in reply:result['to_agent_id']=_agent(reply['to_agent_id'])
+        if 'distribution' in reply:
+            if reply['distribution']!='equal_entries':raise DecisionError('distribution')
+            result['distribution']=reply['distribution']
+        if 'expires_at' in reply:
+            from datetime import datetime,timedelta
+            raw=reply['expires_at']
+            if not isinstance(raw,str) or len(raw)>35:raise DecisionError('expires_at')
+            try:
+                date=datetime.fromisoformat(raw.replace('Z','+00:00'))
+                if date.utcoffset()!=timedelta(0):raise ValueError()
+            except ValueError:raise DecisionError('expires_at') from None
+            result['expires_at']=date.isoformat()
+        return result
     if action.startswith('competition_'):
         for key in ('competition_id','version_id','org_id','eligible_org_id','parent_id','result_id','case_id','supersedes_id'):
             if key in reply:

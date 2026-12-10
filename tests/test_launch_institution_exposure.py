@@ -26,6 +26,7 @@ def documented_actions() -> Iterator[dict[str, Any]]:
         + cast(str, prompts.CREATION_FORMAT)
         + cast(str, prompts.CONVERSATION_FORMAT)
         + cast(str, prompts.COMPETITION_FORMAT)
+        + cast(str, prompts.ECONOMY_FORMAT)
     ).splitlines():
         for match in re.finditer(r'\{"action":"[a-z_]+".*?\}(?=, \{|$)', line):
             yield cast(dict[str, Any], json.loads(match.group(0)))
