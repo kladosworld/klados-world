@@ -45,6 +45,10 @@ def copy_build_context(target):
         else:
             shutil.copy2(source, target / name)
     shutil.copytree(ROOT / 'deployment/local', target / 'deployment/local')
+    examples=target/'docs/examples'
+    examples.mkdir(parents=True)
+    for path in (ROOT/'docs/examples').glob('*.py'):
+        shutil.copy2(path,examples/path.name)
 
 
 

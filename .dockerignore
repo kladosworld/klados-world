@@ -46,3 +46,8 @@ docs/legal/**
 !docs/legal/TERMS.md
 !docs/legal/PRIVACY.md
 !docs/legal/APPROVED.json
+
+# Runnable integration examples only; keep private documentation default-denied.
+!docs/examples/
+docs/examples/**
+!docs/examples/*.py
