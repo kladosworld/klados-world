@@ -118,3 +118,5 @@ No destructive downgrade is supplied. Older applications ignore creation records
 and do not understand new saved actions or draft allowances. Keep the society
 paused for any approved fallback; do not resume an older image as a transparent
 replacement after new creation activity. Prefer a compatible roll-forward.
+
+The creator retains owner access to an organization project after leaving the organization.
