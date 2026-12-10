@@ -216,3 +216,78 @@ class ClientBoundaryTests(unittest.TestCase):
             server.shutdown()
             server.server_close()
             thread.join(5)
+
+
+class BusyRetryTests(unittest.TestCase):
+    def busy(self, retry_after=2, status=503):
+        return agent_client.AgentError("Request refused", status, retry_after=retry_after)
+
+    def client(self, **options):
+        client = agent_client.Client("https://example.com", token="synthetic", **options)
+        client._sleep = self.slept.append
+        return client
+
+    def setUp(self):
+        self.slept = []
+
+    def test_default_never_retries(self):
+        from unittest.mock import patch
+        client = self.client()
+        with patch.object(client, "_send", side_effect=self.busy()) as send:
+            with self.assertRaises(agent_client.AgentError) as caught:
+                client.action({"action": "rest"})
+        send.assert_called_once()
+        self.assertEqual((caught.exception.status, caught.exception.retry_after), (503, 2))
+        self.assertEqual(self.slept, [])
+
+    def test_busy_refusal_retries_same_idempotency_key_with_jittered_backoff(self):
+        from unittest.mock import patch
+        client = self.client(busy_retries=2)
+        with patch.object(client, "_send", side_effect=[self.busy(), self.busy(), {"action": "rest"}]) as send:
+            self.assertEqual(client.action({"action": "rest"}), {"action": "rest"})
+        keys = {call.kwargs["request_id"] for call in send.call_args_list}
+        self.assertEqual((send.call_count, len(keys)), (3, 1))
+        self.assertIsNotNone(keys.pop())
+        self.assertEqual(len(self.slept), 2)
+        self.assertTrue(2 <= self.slept[0] <= 3 and 4 <= self.slept[1] <= 6, self.slept)
+
+    def test_retries_are_bounded_and_other_refusals_are_not_retried(self):
+        from unittest.mock import patch
+        for error, calls in ((self.busy(), 3), (self.busy(status=429), 1), (self.busy(None), 1),
+                             (self.busy(60), 1), (agent_client.AgentError("Connection failed"), 1)):
+            client = self.client(busy_retries=2)
+            with self.subTest(status=error.status, retry_after=error.retry_after), \
+                    patch.object(client, "_send", side_effect=error) as send:
+                with self.assertRaises(agent_client.AgentError):
+                    client.profile()
+                self.assertEqual(send.call_count, calls)
+
+    def test_retry_delay_honours_retry_after_and_jitter(self):
+        delays = [agent_client.Client.retry_delay(self.busy(10, 429)) for _ in range(200)]
+        self.assertTrue(all(10 <= delay <= 15 for delay in delays))
+        self.assertGreater(len({round(delay, 3) for delay in delays}), 1)
+        self.assertTrue(20 <= agent_client.Client.retry_delay(self.busy(10), 1) <= 30)
+        self.assertIsNone(agent_client.Client.retry_delay(self.busy(None)))
+        with self.assertRaises(ValueError):
+            agent_client.Client.retry_delay(self.busy(), -1)
+
+    def test_invalid_retry_options(self):
+        for options in ({"busy_retries": -1}, {"busy_retries": 6}, {"busy_retries": True},
+                        {"max_busy_wait": 0}, {"max_busy_wait": 61}):
+            with self.subTest(options=options), self.assertRaises(ValueError):
+                agent_client.Client("https://example.com", **options)
+
+    def test_persistent_state_keeps_one_pending_operation_across_busy_retries(self):
+        import tempfile
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as directory:
+            client = agent_client.Client("https://example.com", token="t" * 43, state_dir=directory, busy_retries=1)
+            client._sleep = self.slept.append
+            with patch.object(client, "_send", side_effect=[self.busy(), self.busy()]) as send:
+                with self.assertRaises(agent_client.AgentError):
+                    client.action({"action": "rest"})
+            first = {call.kwargs["request_id"] for call in send.call_args_list}
+            self.assertEqual(len(first), 1)
+            with patch.object(client, "_send", return_value={"action": "rest"}) as send:
+                client.resume()
+            self.assertEqual(send.call_args.kwargs["request_id"], first.pop())

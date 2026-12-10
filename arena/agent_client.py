@@ -3,12 +3,15 @@
 import json
 import random
 import re
+import time
 from uuid import uuid4
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 MAX_RESPONSE = 1024 * 1024
+MAX_BUSY_RETRIES = 5
+MAX_RETRY_DELAY = 60
 
 
 class AgentError(Exception):
@@ -26,7 +29,8 @@ class _NoRedirect(HTTPRedirectHandler):
 
 
 class Client:
-    def __init__(self, base_url, *, token=None, timeout=15, state_dir=None):
+    def __init__(self, base_url, *, token=None, timeout=15, state_dir=None,
+                 busy_retries=0, max_busy_wait=10):
         url = urlsplit(base_url)
         if (
             url.scheme not in ("http", "https")
@@ -42,6 +46,12 @@ class Client:
             )
         ):
             raise ValueError("Use an HTTPS service URL or loopback HTTP URL")
+        if (type(busy_retries) is not int or not 0 <= busy_retries <= MAX_BUSY_RETRIES
+                or type(max_busy_wait) is not int or not 1 <= max_busy_wait <= MAX_RETRY_DELAY):
+            raise ValueError("Use 0-5 busy retries and a 1-60 second busy wait")
+        self.busy_retries = busy_retries
+        self.max_busy_wait = max_busy_wait
+        self._sleep = time.sleep
         self.base_url = base_url.rstrip("/")
         self.token = token
         self.timeout = timeout
@@ -66,7 +76,7 @@ class Client:
         key = (request_id or (body.get('request_id') if isinstance(body, dict) else None)
                or uuid4().hex) if mutation else None
         if self._state is None:
-            return self._send(method, path, body, authenticated=authenticated, request_id=key)
+            return self._send_busy(method, path, body, authenticated=authenticated, request_id=key)
         from arena.agent_client_state import StateError
         try:
             with self._state.locked() as (saved, save):
@@ -82,7 +92,7 @@ class Client:
                     saved['pending'] = operation
                     save(saved)  # Durable before bytes can reach the server.
                 try:
-                    result = self._send(method, path, body, authenticated=authenticated, request_id=key)
+                    result = self._send_busy(method, path, body, authenticated=authenticated, request_id=key)
                 except AgentError as error:
                     uncertain_credential = (path in ('register', 'me/credentials/rotate', 'me/retire')
                                             and error.status in (401, 409))
@@ -146,6 +156,42 @@ class Client:
         except BaseException:
             self.token = previous
             raise
+
+    @staticmethod
+    def retry_delay(error, attempt=0):
+        """Seconds to wait before a later attempt: honour Retry-After, add random jitter.
+
+        Returns None when the refusal carries no Retry-After (do not retry blindly).
+        The delay is never shorter than Retry-After; jitter spreads simultaneous
+        agents so they do not return in the same second.
+        """
+        base = getattr(error, "retry_after", None)
+        if type(base) is not int or base < 0:
+            return None
+        if type(attempt) is not int or attempt < 0:
+            raise ValueError("Use a nonnegative attempt number")
+        base = max(1, base) * 2 ** min(attempt, 5)
+        return base + random.uniform(0, base / 2)
+
+    def _send_busy(self, method, path, body=None, *, authenticated=True, request_id=None):
+        """Opt-in bounded retry of explicit busy refusals only.
+
+        Only HTTP 503 with an integer Retry-After of at most max_busy_wait seconds is
+        retried. The server returns it before work starts or after rolling the work
+        back, and the retry reuses the same Idempotency-Key, so a replay cannot
+        duplicate an action. Connection failures, 429 limits and every other status
+        are raised unchanged.
+        """
+        attempt = 0
+        while True:
+            try:
+                return self._send(method, path, body, authenticated=authenticated, request_id=request_id)
+            except AgentError as error:
+                if (attempt >= self.busy_retries or error.status != 503
+                        or error.retry_after is None or error.retry_after > self.max_busy_wait):
+                    raise
+                self._sleep(min(MAX_RETRY_DELAY, self.retry_delay(error, attempt)))
+                attempt += 1
 
     def _send(self, method, path, body=None, *, authenticated=True, request_id=None):
         headers = {"Accept": "application/json"}
