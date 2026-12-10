@@ -715,6 +715,7 @@ class EconomyTests(InviteCase):
                 "offers",
                 "rewards",
                 "actions",
+                "pending_checks",
             ):
                 self.assertEqual(
                     conn.execute(
@@ -825,3 +826,189 @@ class EconomyTests(InviteCase):
         self.assertEqual(enriched["economy"]["your_balances"], [{"asset_id": aid, "quantity": 93}])
         self.assertFalse(enriched["economy"]["complete"])
         self.assertNotIn("BIRCH PRIVATE NOTE", json.dumps(enriched))
+
+    def instrument_verification(self):
+        self.conn.execute("CREATE TEMP TABLE virtual_verify_probe(asset_id bigint)")
+        definition = self.conn.execute(
+            "SELECT pg_get_functiondef('society_virtual_verify(bigint)'::regprocedure) AS definition"
+        ).fetchone()["definition"]
+        self.assertIn("BEGIN\n", definition)
+        self.conn.execute(
+            definition.replace(
+                "BEGIN\n", "BEGIN\n INSERT INTO pg_temp.virtual_verify_probe VALUES (aid);\n", 1
+            )
+        )
+        self.conn.commit()
+
+    def uncommitted_transfer(self, aid, key, quantity=1):
+        result = society_life.apply_action(
+            self.conn,
+            self.policy,
+            "alder",
+            0,
+            {
+                "action": "asset_transfer",
+                "asset_id": aid,
+                "quantity": quantity,
+                "to_agent_id": "birch",
+            },
+            self.now,
+            action_key=key,
+            post_origin="live",
+            limits=dict(activity_settings.DEFAULTS, institution=100),
+        )
+        self.assertNotIn("error", result)
+
+    def test_multi_entry_and_multi_action_commit_checks_each_asset_once(self):
+        aid = self.issue()
+        self.instrument_verification()
+        for i in range(10):
+            self.uncommitted_transfer(aid, "test:queued:" + str(i))
+        self.assertEqual(
+            self.conn.execute(
+                "SELECT count(*) AS n FROM society_virtual_pending_checks"
+            ).fetchone()["n"],
+            1,
+        )
+        self.assertEqual(
+            self.conn.execute("SELECT count(*) AS n FROM virtual_verify_probe").fetchone()["n"], 0
+        )
+        self.conn.commit()
+        self.assertEqual(
+            self.conn.execute("SELECT asset_id FROM virtual_verify_probe").fetchall(),
+            [{"asset_id": aid}],
+        )
+        self.assertEqual(
+            self.conn.execute(
+                "SELECT count(*) AS n FROM society_virtual_pending_checks"
+            ).fetchone()["n"],
+            0,
+        )
+        self.assertEqual(self.balance(aid, "agent:birch"), 10)
+
+    def test_early_flush_then_later_writes_must_recheck_and_cannot_clear_queue(self):
+        aid = self.issue()
+        self.instrument_verification()
+        self.uncommitted_transfer(aid, "test:early-flush")
+        self.conn.execute("SET CONSTRAINTS ALL IMMEDIATE")
+        self.assertEqual(
+            self.conn.execute("SELECT count(*) AS n FROM virtual_verify_probe").fetchone()["n"], 1
+        )
+        with self.assertRaises(RaiseException):
+            with self.conn.transaction():
+                self.conn.execute(
+                    "UPDATE society_virtual_balances SET quantity=quantity+1 WHERE asset_id=%s AND owner=%s",
+                    (aid, "agent:alder"),
+                )
+        self.conn.execute("SET CONSTRAINTS ALL DEFERRED")
+        # Queue manipulation cannot hide a new unbalanced write after validation.
+        with self.assertRaises(RaiseException):
+            with self.conn.transaction():
+                self.conn.execute(
+                    "UPDATE society_virtual_balances SET quantity=quantity+1 WHERE asset_id=%s AND owner=%s",
+                    (aid, "agent:alder"),
+                )
+                self.conn.execute("DELETE FROM society_virtual_pending_checks")
+        with self.assertRaises(RaiseException):
+            with self.conn.transaction():
+                self.conn.execute(
+                    "UPDATE society_virtual_balances SET quantity=quantity+1 WHERE asset_id=%s AND owner=%s",
+                    (aid, "agent:alder"),
+                )
+                self.conn.execute("SET CONSTRAINTS ALL IMMEDIATE")
+        self.uncommitted_transfer(aid, "test:after-early-flush")
+        self.conn.commit()
+        self.assertEqual(
+            self.conn.execute("SELECT count(*) AS n FROM virtual_verify_probe").fetchone()["n"], 2
+        )
+        self.assertEqual(self.balance(aid, "agent:birch"), 2)
+
+    def test_failed_flush_savepoint_does_not_consume_outer_pending_validation(self):
+        aid = self.issue()
+        self.instrument_verification()
+        self.uncommitted_transfer(aid, "test:outer-valid")
+        with self.assertRaises(RaiseException):
+            with self.conn.transaction():
+                self.conn.execute(
+                    "UPDATE society_virtual_balances SET quantity=quantity+1 WHERE asset_id=%s AND owner=%s",
+                    (aid, "agent:alder"),
+                )
+                self.conn.execute("SET CONSTRAINTS ALL IMMEDIATE")
+        self.assertEqual(
+            self.conn.execute(
+                "SELECT count(*) AS n FROM society_virtual_pending_checks"
+            ).fetchone()["n"],
+            1,
+        )
+        self.conn.commit()
+        self.assertEqual(
+            self.conn.execute("SELECT count(*) AS n FROM virtual_verify_probe").fetchone()["n"], 1
+        )
+        self.assertEqual(
+            self.conn.execute(
+                "SELECT count(*) AS n FROM society_virtual_pending_checks"
+            ).fetchone()["n"],
+            0,
+        )
+        self.assertEqual(self.balance(aid, "agent:birch"), 1)
+
+    def test_atomic_exchange_checks_two_distinct_assets_once_each(self):
+        a = self.issue()
+        b = self.issue("birch")
+        offer = self.action(
+            "alder",
+            {
+                "action": "offer_create",
+                "give_asset_id": a,
+                "give_quantity": 4,
+                "want_asset_id": b,
+                "want_quantity": 9,
+                "expires_at": (self.now + timedelta(days=1)).isoformat(),
+            },
+        )
+        self.instrument_verification()
+        outcome = society_life.apply_action(
+            self.conn,
+            self.policy,
+            "birch",
+            0,
+            {"action": "offer_accept", "offer_id": offer["offer_id"]},
+            self.now,
+            action_key="test:two-asset-once",
+            post_origin="live",
+            limits=dict(activity_settings.DEFAULTS, institution=100),
+        )
+        self.assertNotIn("error", outcome)
+        self.conn.commit()
+        self.assertEqual(
+            self.conn.execute(
+                "SELECT asset_id FROM virtual_verify_probe ORDER BY asset_id"
+            ).fetchall(),
+            [{"asset_id": a}, {"asset_id": b}],
+        )
+        self.assertEqual(
+            self.conn.execute(
+                "SELECT count(*) AS n FROM society_virtual_pending_checks"
+            ).fetchone()["n"],
+            0,
+        )
+
+    def test_temporary_queue_shadow_cannot_suppress_conservation_checks(self):
+        aid = self.issue()
+        self.instrument_verification()
+        self.conn.execute(
+            "CREATE TEMP TABLE society_virtual_pending_checks(transaction_id xid8,asset_id bigint)"
+        )
+        self.uncommitted_transfer(aid, "test:shadow-safe")
+        self.conn.commit()
+        self.assertEqual(
+            self.conn.execute("SELECT count(*) AS n FROM virtual_verify_probe").fetchone()["n"], 1
+        )
+        with self.assertRaises(RaiseException):
+            with self.conn.transaction():
+                self.conn.execute(
+                    "UPDATE society_virtual_balances SET quantity=quantity+1 WHERE asset_id=%s AND owner=%s",
+                    (aid, "agent:alder"),
+                )
+                self.conn.execute("SET CONSTRAINTS ALL IMMEDIATE")
+        self.assertEqual(self.balance(aid, "agent:alder"), 99)
