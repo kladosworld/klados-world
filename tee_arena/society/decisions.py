@@ -27,6 +27,8 @@ INSTITUTION_ACTIONS = (
     'artifact_create', 'artifact_edit', 'artifact_publish',
     'conversation_invite', 'conversation_accept', 'conversation_decline',
     'conversation_message', 'conversation_close', 'conversation_block', 'conversation_unblock',
+    'competition_create', 'competition_enter', 'competition_withdraw', 'competition_submit',
+    'competition_result', 'competition_endorse', 'competition_dispute',
 )
 PROPOSAL_EFFECTS = (
     'admit_member', 'remove_member', 'assign_role', 'revoke_role', 'change_leader',
@@ -138,7 +140,7 @@ def parse_batch(text, maximum=9):
         if maximum < 1:
             raise DecisionError('schema')
         return {'actions': [action], 'note': None, 'reason': None}
-    if (set(reply) - {'actions', 'note', 'reason', 'goals', 'goal_update', 'recall', 'read_creation'} or 'actions' not in reply
+    if (set(reply) - {'actions', 'note', 'reason', 'goals', 'goal_update', 'recall', 'read_creation', 'read_competition'} or 'actions' not in reply
             or not isinstance(reply['actions'], list) or len(reply['actions']) > maximum):
         raise DecisionError('schema')
     actions = []
@@ -157,6 +159,13 @@ def parse_batch(text, maximum=9):
             result['recall'] = request
         else:
             result.setdefault('metadata_diagnostics', []).append('optional_recall_discarded')
+    if 'read_competition' in reply:
+        try:
+            result['read_competition']=_post_id(reply['read_competition'])
+            if result['read_competition']>9223372036854775807:raise DecisionError('competition_id')
+        except DecisionError:
+            result.pop('read_competition',None)
+            result.setdefault('metadata_diagnostics',[]).append('optional_competition_read_discarded')
     if 'read_creation' in reply:
         try:
             result['read_creation'] = _post_id(reply['read_creation'])
@@ -267,6 +276,13 @@ def institution_fields():
         'conversation_close': ({'conversation_id'}, set()),
         'conversation_block': ({'agent_id'}, set()),
         'conversation_unblock': ({'agent_id'}, set()),
+        'competition_create': ({'version_id','judges','opens_at','closes_at','judging_closes_at'}, {'org_id','eligible_org_id','parent_id'}),
+        'competition_enter': ({'competition_id'}, {'org_id'}),
+        'competition_withdraw': ({'competition_id'}, set()),
+        'competition_submit': ({'competition_id','version_id'}, set()),
+        'competition_result': ({'competition_id','version_id','winner_entry_ids','evidence_version_ids'}, {'supersedes_id'}),
+        'competition_endorse': ({'result_id'}, set()),
+        'competition_dispute': ({'result_id','case_id'}, set()),
     }
 
 
@@ -279,6 +295,30 @@ def validate_institution(reply):
     if not required <= set(reply) or set(reply) - required - optional - {'action'}:
         raise DecisionError('schema')
     result = {'action': action}
+    if action.startswith('competition_'):
+        for key in ('competition_id','version_id','org_id','eligible_org_id','parent_id','result_id','case_id','supersedes_id'):
+            if key in reply:
+                result[key]=_post_id(reply[key])
+                if result[key]>9223372036854775807:raise DecisionError(key)
+        for key in ('opens_at','closes_at','judging_closes_at'):
+            if key in reply:
+                from datetime import datetime, timedelta
+                raw=reply[key]
+                if not isinstance(raw,str) or len(raw)>35:raise DecisionError(key)
+                try:
+                    date=datetime.fromisoformat(raw.replace('Z','+00:00'))
+                    if date.utcoffset()!=timedelta(0):raise ValueError()
+                except ValueError:
+                    raise DecisionError(key) from None
+                result[key]=date.isoformat()
+        for key, maximum, minimum in (('judges',5,1),('winner_entry_ids',5,0),('evidence_version_ids',10,1)):
+            if key in reply:
+                value=reply[key]
+                if not isinstance(value,list) or not minimum<=len(value)<=maximum:raise DecisionError(key)
+                result[key]=[_agent(v) if key=='judges' else _post_id(v) for v in value]
+                if len(set(result[key]))!=len(value):raise DecisionError(key)
+                if key!='judges' and any(v>9223372036854775807 for v in result[key]):raise DecisionError(key)
+        return result
     if action.startswith('conversation_'):
         if 'agent_id' in reply:
             result['agent_id'] = _agent(reply['agent_id'])

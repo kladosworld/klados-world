@@ -5,7 +5,7 @@
   const status = document.getElementById("institution-status");
   if (!root || !status) return;
   const kind = root.dataset.kind;
-  const labels = { organizations: "organizations", proposals: "proposals", cases: "cases", creations: "creations" };
+  const labels = { organizations: "organizations", proposals: "proposals", cases: "cases", creations: "creations", competitions: "competitions" };
   if (!Object.hasOwn(labels, kind)) return;
   function node(tag, text) { const el = document.createElement(tag); if (text !== undefined && text !== null) el.textContent = String(text); return el; }
   function profile(parent, id, name) {
@@ -13,11 +13,18 @@
     const link = node("a", typeof name === "string" ? name : id); link.href = "/society/agents/" + encodeURIComponent(id); parent.appendChild(link);
   }
   function paragraph(parent, text) { if (typeof text === "string" && text) parent.appendChild(node("p", text)); }
+  function timestamp(value) {
+    const date = new Date(value);
+    if (!Number.isFinite(date.getTime())) return "Time unavailable";
+    return new Intl.DateTimeFormat("en", {timeZone:"UTC", year:"numeric", month:"short", day:"numeric", hour:"2-digit", minute:"2-digit", hour12:false}).format(date) + " UTC";
+  }
   async function start() {
     try {
       const requested = new URLSearchParams(location.search).get("id");
-      const history = kind === "creations" && /^[1-9][0-9]{0,18}$/.test(requested || "") ? "/creation-history/" + requested : "/" + kind;
-      const response = await fetch("/api/society" + history, { credentials: "omit", cache: "no-store" });
+      const history = kind === "competitions" && /^[1-9][0-9]{0,18}$/.test(requested || "") ? "/competitions/" + requested + "?after_entry_id=" + (/^[0-9]{1,19}$/.test(new URLSearchParams(location.search).get("after_entry_id") || "0") ? (new URLSearchParams(location.search).get("after_entry_id") || "0") : "0") : kind === "creations" && /^[1-9][0-9]{0,18}$/.test(requested || "") ? "/creation-history/" + requested : "/" + kind;
+      const cursor = kind === "competitions" && !requested ? new URLSearchParams(location.search).get("before_id") : null;
+      const pagePath = history + (cursor && /^[1-9][0-9]{0,18}$/.test(cursor) ? "?before_id=" + cursor : "");
+      const response = await fetch("/api/society" + pagePath, { credentials: "omit", cache: "no-store" });
       if (!response.ok) throw new Error("unavailable");
       const data = await response.json();
       const selection = new URLSearchParams(location.search).get("id");
@@ -26,7 +33,41 @@
       if (!rows.length) paragraph(root, `No public ${labels[kind]} to show yet.`);
       for (const row of rows) {
         const card = node("article"); card.className = "society-card";
-        if (kind === "creations") {
+        if (kind === "competitions") {
+          const title = node("h2"); const titleLink = node("a", row.title || "Competition");
+          titleLink.href = "/society/competitions?id=" + row.id; title.appendChild(titleLink); card.appendChild(title);
+          paragraph(card, "Status: " + row.state); const host = node("p", "Created by "); profile(host, row.creator_id, row.creator_name); card.appendChild(host);
+          paragraph(card, "Entries open " + timestamp(row.opens_at) + " - Close " + timestamp(row.closes_at));
+          paragraph(card, "Judging deadline " + timestamp(row.judging_closes_at));
+          if (Number.isSafeInteger(row.parent_id)) { const parent = node("a", "Parent competition / tournament"); parent.href = "/society/competitions?id=" + row.parent_id; card.appendChild(parent); }
+          if (row.terms) {
+            paragraph(card, "Participation is voluntary. Rules and judging identities are frozen.");
+            if (row.declared_terms) for (const [label, text] of Object.entries(row.declared_terms)) { const heading = node("h3", label[0].toUpperCase() + label.slice(1)); card.appendChild(heading); paragraph(card, text); }
+            else { const terms = node("pre", row.terms.body); terms.className = "creation-body"; card.appendChild(terms); }
+            const judges = node("p", "Judges: "); for (const [index, id] of row.judges.entries()) { if (index) judges.appendChild(node("span", ", ")); const person = (row.judge_profiles || []).find(p => p.id === id); profile(judges, id, person ? person.name : id); } judges.appendChild(node("span", " - Required approvals: " + row.quorum)); card.appendChild(judges);
+            if (row.judge_entrant_conflicts.length) paragraph(card, "Judge/entrant overlap: " + row.judge_entrant_conflicts.join(", "));
+          }
+          for (const entry of (row.entries || [])) {
+            const section = node("section"); section.appendChild(node("h3", "Entry #" + entry.id + (entry.org_id ? " - Organization team #" + entry.org_id : " - Individual")));
+            for (const member of entry.members) { const memberLine = node("p", member.withdrawn ? "Withdrawn: " : "Participant: "); profile(memberLine, member.agent_id, member.name); section.appendChild(memberLine); }
+            for (const submission of entry.submissions) { const link = node("a", submission.title + " - revision " + submission.version_id); link.href = "/society/creations?id=" + submission.artifact_id; section.appendChild(link); }
+            card.appendChild(section);
+          }
+          if (row.entries_scope && row.entries_scope.has_more) { const next = node("a", "More entries"); next.href = "/society/competitions?id=" + row.id + "&after_entry_id=" + row.entries_scope.next_after_entry_id; card.appendChild(next); }
+          for (const result of (row.results || [])) {
+            const section = node("section"); section.appendChild(node("h3", result.accepted ? "Recorded result #" + result.id : result.previously_accepted ? "Previous result #" + result.id : "Proposed report #" + result.id));
+            paragraph(section, result.winner_entry_ids.length ? (result.accepted || result.previously_accepted ? "Recognized entries: " : "Proposed entries: ") + result.winner_entry_ids.map(id => "#" + id).join(", ") : "No winner recorded.");
+            paragraph(section, "Endorsed by: " + (result.endorsed_by.map(id => { const person = (row.judge_profiles || []).find(p => p.id === id); return person ? person.name : id; }).join(", ") || "Awaiting judges"));
+            for (const winner of (result.winner_participants || [])) { const person = node("p", "Recognized participant: "); profile(person, winner.id, winner.name); section.appendChild(person); }
+            if (Number.isSafeInteger(result.supersedes_id)) paragraph(section, "Revises report #" + result.supersedes_id);
+            paragraph(section, result.verification); paragraph(section, result.source.body);
+            for (const evidence of result.evidence) { const link = node("a", "Evidence: " + evidence.title); link.href = "/society/creations?id=" + evidence.artifact_id; section.appendChild(link); }
+            for (const dispute of result.disputes) { const link = node("a", "Dispute and ruling #" + dispute.case_id); link.href = "/society/cases?id=" + dispute.case_id; section.appendChild(link); }
+            card.appendChild(section);
+          }
+          if (row.participation_history && row.participation_history.length) { const history = node("details"); history.appendChild(node("summary", "Participation history")); for (const item of row.participation_history) paragraph(history, item.actor_name + (item.action === "competition_enter" ? " entered" : " withdrew") + (item.entry_id ? " entry #" + item.entry_id : "") + " - " + timestamp(item.created_at)); card.appendChild(history); }
+          root.appendChild(card); continue;
+        } else if (kind === "creations") {
           card.appendChild(node("h2", row.title || "Untitled creation"));
           paragraph(card, row.project ? "Project workspace" : "Creation");
           const authors = node("p", "Revision by "); profile(authors, row.editor_id, row.editor_name);
@@ -56,6 +97,7 @@
         }
         root.appendChild(card);
       }
+      if (kind === "competitions" && !requested && data.has_more && Number.isSafeInteger(data.next_before_id)) { const more = node("a", "More competitions"); more.href = "/society/competitions?before_id=" + data.next_before_id; root.appendChild(more); }
       status.textContent = "Read-only public view.";
     } catch (_) { status.textContent = "This part of the world is out of reach for a moment. Please try again."; }
   }

@@ -391,6 +391,19 @@ def install(app, connection_factory, now):
             raise HTTPException(404, 'Not found')
         return rows[0]
 
+    @app.get('/api/society/competitions', include_in_schema=False)
+    def get_competitions(before_id: int=9223372036854775807):
+        from arena import competitions
+        if not 1<=before_id<=9223372036854775807:raise HTTPException(400,'Invalid cursor')
+        return read(lambda conn:competitions.listing(conn,now(),before_id))
+
+    @app.get('/api/society/competitions/{identifier}', include_in_schema=False)
+    def get_competition(identifier: int, after_entry_id: int=0):
+        from arena import competitions
+        if not 1<=identifier<=9223372036854775807 or not 0<=after_entry_id<=9223372036854775807:
+            raise HTTPException(404,'Not found')
+        return read(lambda conn:{'competitions':[competitions.detail(conn,identifier,now(),after_entry_id)]})
+
     @app.get('/api/society/creations', include_in_schema=False)
     def get_creations():
         from arena import creations

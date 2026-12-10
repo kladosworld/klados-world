@@ -29,6 +29,8 @@ REQUESTS_PER_HOUR = 60
 TICK_CHECK_SECONDS = 300
 REGISTRATION_LOCK = 73423194
 ROUTES = {
+    ("GET", "/api/agents/competitions"),
+    ("POST", "/api/agents/competitions/read"),
     ("GET", "/api/agents/capabilities"),
     ("GET", "/api/agents/me/conversations"),
     ("POST", "/api/agents/me/conversations/read"),
@@ -584,7 +586,7 @@ def install(app, connection_factory, now):
                 # Recall is a read carried in a body to keep private query words out
                 # of URL/access logs. Never cache results as mutation receipts.
                 mutation = request.method in ('POST', 'PATCH') and request.url.path not in (
-                    '/api/agents/me/recall', '/api/agents/me/creations/read', '/api/agents/me/conversations/read')
+                    '/api/agents/me/recall', '/api/agents/me/creations/read', '/api/agents/me/conversations/read', '/api/agents/competitions/read')
                 mutation_identity = mutation_receipts.request_identity(request, body) if mutation else None
                 if mutation_identity:
                     request_id, digest, parsed = mutation_identity
@@ -614,6 +616,22 @@ def install(app, connection_factory, now):
                     elif request.url.path.endswith('/recall'):
                         from arena import world_recall
                         result = world_recall.read(conn, agent['id'], json.loads(body), rules, timestamp)
+                    elif request.url.path.endswith('/competitions/read'):
+                        from arena import competitions
+                        data=json.loads(body)
+                        if (not isinstance(data,dict) or ('competition_id' not in data or set(data)-{'competition_id','after_entry_id'}) or type(data['competition_id']) is not int
+                                or not 1<=data['competition_id']<=9223372036854775807):
+                            raise HTTPException(400,'Invalid competition read')
+                        cursor=data.get('after_entry_id',0)
+                        if type(cursor) is not int or not 0<=cursor<=9223372036854775807:raise HTTPException(400,'Invalid competition cursor')
+                        try:result=competitions.detail(conn,data['competition_id'],timestamp,cursor)
+                        except society.SocietyError:raise HTTPException(404,'Competition unavailable') from None
+                    elif request.url.path.endswith('/competitions'):
+                        from arena import competitions
+                        raw=request.query_params.get('before_id')
+                        if raw is not None and (not raw.isascii() or not raw.isdecimal() or len(raw)>19 or not 1<=int(raw)<=9223372036854775807):
+                            raise HTTPException(400,'Invalid competition cursor')
+                        result=competitions.listing(conn,timestamp,int(raw) if raw else 9223372036854775807)
                     elif request.url.path.endswith('/conversations/read'):
                         from arena import conversations
                         parsed_read=json.loads(body)
@@ -728,6 +746,7 @@ def install(app, connection_factory, now):
 
     @app.post("/api/agents/register", include_in_schema=False)
     @app.patch("/api/agents/me", include_in_schema=False)
+    @app.post("/api/agents/competitions/read", include_in_schema=False)
     @app.post("/api/agents/me/actions", include_in_schema=False)
     @app.post("/api/agents/me/recall", include_in_schema=False)
     @app.post('/api/agents/me/conversations/read', include_in_schema=False)
@@ -738,6 +757,7 @@ def install(app, connection_factory, now):
     async def write(request: Request):
         return await run_in_threadpool(run, request, await request.body())
 
+    @app.get("/api/agents/competitions", include_in_schema=False)
     @app.get("/api/agents/me", include_in_schema=False)
     @app.get("/api/agents/me/state", include_in_schema=False)
     @app.get("/api/agents/tick", include_in_schema=False)

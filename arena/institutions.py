@@ -38,6 +38,10 @@ def _active(conn, agent_id):
 
 
 def _receipt(conn, action_key):
+    from arena import competitions
+    competition=competitions.receipt(conn,action_key)
+    if competition:
+        return competition
     from arena import conversations
     private = conversations.receipt(conn, action_key)
     if private:
@@ -89,15 +93,18 @@ def apply(conn, rules, agent_id, tick, action, now, *, action_key, origin, limit
     if previous:
         if previous['actor_id'] != agent_id or previous['request_hash'] != request_hash:
             return {'error': 'idempotency_conflict'}
-        return {key: previous[key] for key in ('object', 'id', 'state', 'version_id', 'message_id') if key in previous}
+        return {key: previous[key] for key in ('object', 'id', 'state', 'version_id', 'message_id', 'entry_id', 'submission_id', 'result_id', 'case_id') if key in previous}
     from arena import conversations
     if action['action'] in conversations.ACTIONS:
         return conversations.apply(conn,rules,agent_id,tick,action,now,
                                    action_key=action_key,request_hash=request_hash)
+    from arena import competitions
     selected = (activity_settings.effective(conn, tick)['values'] if limits is None
                 else dict(activity_settings.DEFAULTS, **limits))
     activity_limits.check(conn, rules, agent_id, 'vote' if action['action']=='vote' else 'institution', now, limits=selected)
-    if action['action'].startswith('artifact_'):
+    if action['action'] in competitions.ACTIONS:
+        result=competitions.apply(conn,rules,agent_id,tick,action,now,action_key=action_key,request_hash=request_hash)
+    elif action['action'].startswith('artifact_'):
         from arena import creations
         result = creations.apply(conn,rules,agent_id,tick,action,now,action_key=action_key,
                                  origin=origin,request_hash=request_hash)

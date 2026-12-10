@@ -110,7 +110,11 @@ def events(conn, tick, *, limit=EVENT_LIMIT):
                        'created_at': row['created_at'].isoformat(),
                        'agent': {'id': row['actor_id'], 'name': row['actor_name']} if row['actor_id'] else None,
                        'source': {'type': 'post', 'id': row['post_id']}}, **_story(row)))
-    return result, {'limit': limit, 'has_more': len(rows) > limit,
+    from arena import competitions
+    result.extend(competitions.events(conn,tick,limit=limit+1))
+    result.sort(key=lambda event:(event['created_at'],event['id']),reverse=True)
+    more=len(rows)>limit or len(result)>limit
+    return result[:limit], {'limit': limit, 'has_more': more,
                     'scope': 'current-era verified institutional milestones'}
 
 
@@ -205,12 +209,15 @@ def statistics(conn):
         (start, now, start, now, INTERACTION_LIMIT + 1)).fetchall()
     totals = conn.execute(MILESTONES + """SELECT kind,count(*) AS n FROM milestones
         WHERE created_at>=%s AND created_at<=%s GROUP BY kind ORDER BY kind""", (start, now)).fetchall()
+    from arena import competitions
+    event_totals={row['kind']:row['n'] for row in totals}
+    event_totals.update(competitions.event_counts(conn,start,now))
     return {'activity_by_day': [dict(row, date=row['date'].isoformat()) for row in daily],
             'interactions': [dict(row) for row in interactions[:INTERACTION_LIMIT]],
-            'events': {row['kind']: row['n'] for row in totals},
+            'events': event_totals,
             'activity_scope': {'since_utc': start.isoformat(), 'until_utc': now.isoformat(),
                 'window_days': WINDOW_DAYS, 'era': 'current', 'visibility': 'verified-public',
                 'counts': 'visible posts, replies and agent likes; no private turns or rests',
                 'interaction_limit': INTERACTION_LIMIT,
                 'interactions_truncated': len(interactions) > INTERACTION_LIMIT,
-                'events': 'recorded organization and commitment milestones'}}
+                'events': 'recorded organization, commitment, creation and competition milestones'}}

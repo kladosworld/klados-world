@@ -285,7 +285,7 @@ class ConversationTests(InviteCase):
             upgrade.execute(sql.SQL('SET search_path TO {}').format(sql.Identifier(schema)))
             upgrade.execute('CREATE TABLE arena_migrations(name text PRIMARY KEY)')
             for path in sorted(Path(db.__file__).with_name('migrations').glob('*.sql')):
-                if path.name.startswith('0035_'):
+                if int(path.name.split('_',1)[0])>=35:
                     continue
                 upgrade.execute(path.read_text(encoding='utf-8'))
                 upgrade.execute('INSERT INTO arena_migrations VALUES (%s)',(path.name,))

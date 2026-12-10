@@ -17,7 +17,7 @@
     }
     if (people.children.length) card.appendChild(people);
     for (const ref of (event.references || [])) {
-      const paths = { organization: "/society/organizations", proposal: "/society/governance", creation: "/society/creations" };
+      const paths = { organization: "/society/organizations", proposal: "/society/governance", creation: "/society/creations", competition: "/society/competitions", case: "/society/cases" };
       if (!Object.hasOwn(paths, ref.kind) || !Number.isSafeInteger(ref.id) || ref.id < 1) continue;
       const link = node("a", ref.label || "Read record"); link.href = paths[ref.kind] + "?id=" + ref.id;
       link.className = "chronicle-reference"; card.appendChild(link);

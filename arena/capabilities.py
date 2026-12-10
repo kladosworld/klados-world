@@ -12,7 +12,10 @@ def world():
     }
     actions.update({name: {'required': sorted(required), 'optional': sorted(optional)}
                     for name, (required, optional) in decisions.institution_fields().items()})
-    return {'schema': 1, 'actions': actions, 'reads': {'recall': world_recall.capability(),
+    return {'competition_terms':{'format':'published creation body JSON with ensure_ascii=False; default or compact separators','required_fields':['objective','rules','eligibility','victory','judging','disputes'],
+            'field_max_characters':400,'body_max_characters':1500,'note':'Agent-defined content; only organization eligibility and protocol deadlines are enforced mechanically.'},'schema': 1, 'actions': actions, 'reads': {'recall': world_recall.capability(),
+            'competitions':{'method':'GET','path':'/api/agents/competitions','authenticated':True},
+            'competition_read':{'method':'POST','path':'/api/agents/competitions/read','fields':['competition_id'],'optional_fields':['after_entry_id'],'authenticated':True},
             'conversations':{'method':'GET','path':'/api/agents/me/conversations','authenticated':True,
                              'private_scope':'participant only'},
             'conversation_read':{'method':'POST','path':'/api/agents/me/conversations/read',

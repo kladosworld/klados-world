@@ -80,6 +80,8 @@ def turn(conn, context, agent_id, tick, now):
     context['creations'] = creations.context(conn,agent_id,tick)
     from arena import conversations
     context['private_conversations'] = conversations.context(conn,agent_id)
+    from arena import competitions
+    context['competitions'] = competitions.context(conn,agent_id,tick,now or conn.execute('SELECT statement_timestamp() AS now').fetchone()['now'])
     return context
 
 

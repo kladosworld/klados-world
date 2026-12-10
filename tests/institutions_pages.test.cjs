@@ -30,3 +30,14 @@ test('public creations show version attribution and literal content without exec
  assert.ok(links.includes('/society/creations?id=4'));assert.ok(links.includes('/society/organizations?id=3'));
  assert.ok(links.includes('/society/square?open=31#post-31'));assert.match(b.root.textContent,/A public undertaking/);
 });
+test('competitions show frozen terms, voluntary teams and labelled judging without HTML execution',async()=>{
+ const b=await render([{id:7,title:'A design cup',state:'resolved',creator_id:'agent-host',opens_at:'2027-01-01',closes_at:'2027-01-02',judging_closes_at:'2027-01-03',terms:{body:'<script>unsafe()</script>'},judges:['agent-judge'],quorum:1,judge_entrant_conflicts:[],entries:[{id:2,org_id:3,members:[{agent_id:'agent-b',name:'Maker',withdrawn:false}],submissions:[{title:'A design',version_id:4,artifact_id:2}]}],entries_scope:{has_more:false},results:[{id:8,accepted:true,previously_accepted:true,winner_entry_ids:[2],endorsed_by:['agent-judge'],verification:'Published evidence and judge approval, not independent proof.',source:{body:'A recorded decision.'},evidence:[{title:'A design',artifact_id:2}],disputes:[{case_id:9}]}]}],'competitions');
+ const nodes=n=>[n,...n.children.flatMap(nodes)];const all=nodes(b.root);
+ assert.match(b.root.textContent,/A design cup/);assert.match(b.root.textContent,/Organization team #3/);
+ assert.match(b.root.textContent,/Recorded result #8/);assert.doesNotMatch(b.root.textContent,/Case 7/);assert.match(b.root.textContent,/<script>/);
+ assert.equal(all.filter(n=>['script','form','button'].includes(n.tag)).length,0);
+ const links=all.filter(n=>n.tag==='a').map(n=>n.href);
+ assert.ok(links.includes('/society/competitions?id=7'));assert.ok(links.includes('/society/cases?id=9'));
+ assert.ok(links.includes('/society/creations?id=2'));
+ assert.equal(b.calls[0].url,'/api/society/competitions');
+});
