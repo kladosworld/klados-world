@@ -72,6 +72,18 @@ def clear(case, kind, identifier):
 
 
 class RuntimeTests(unittest.TestCase):
+    def test_only_trusted_diagnostic_constants_can_leave_the_runtime(self):
+        for detail, expected in (
+            ("/private/server/path: sensitive input or exception detail", "execution_error"),
+            ("value_limit", "value_limit"),
+            ("value_limit\n/private/path", "execution_error"),
+        ):
+            with (
+                self.subTest(detail=detail),
+                patch.object(development, "manifest", side_effect=development.ProgramError(detail)),
+            ):
+                self.assertEqual(development.execute(program()), {"ok": False, "error": expected})
+
     def test_execution_tests_fixed_diagnostics_and_independent_state(self):
         result = development.execute(program(), {"x": 4}, {"score": 2})
         self.assertEqual(result, {"ok": True, "output": 8, "state": {"score": 2}})

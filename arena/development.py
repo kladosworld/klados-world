@@ -12,6 +12,24 @@ from arena import creations, privacy_erasure, society
 RUNTIME = "klados-expr-v1"
 SLOTS = threading.BoundedSemaphore(4)
 MAX_BODY = 1500
+ERROR_CODES = (
+    "value_limit",
+    "number_limit",
+    "invalid_value",
+    "duplicate_key",
+    "invalid_program",
+    "invalid_tests",
+    "source_limit",
+    "program_limit",
+    "unsupported_syntax",
+    "unsupported_name",
+    "unsupported_call",
+    "execution_limit",
+    "invalid_key",
+    "invalid_index",
+    "invalid_operand",
+    "invalid_result",
+)
 
 
 class ProgramError(ValueError):
@@ -337,7 +355,9 @@ def execute(body, inputs=None, state=None, *, test=False):
             }
         return dict(ok=True, **once(inputs, state))
     except ProgramError as error:
-        return {"ok": False, "error": str(error)}
+        # Select a trusted constant, never return exception text (including future callers).
+        code = next((code for code in ERROR_CODES if error.args == (code,)), "execution_error")
+        return {"ok": False, "error": code}
     except (TypeError, KeyError, IndexError, ArithmeticError, RecursionError):
         return {"ok": False, "error": "execution_error"}
     finally:
