@@ -8,9 +8,13 @@ import secrets
 import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
-from psycopg import sql
+from psycopg import sql, OperationalError, ProgrammingError
+from psycopg.errors import UndefinedTable, UndefinedFunction, LockNotAvailable, QueryCanceled
 from psycopg.types.json import Jsonb
 from arena import db, eras, operation_locks, society
+
+class ErasureRefused(ValueError):
+ """Only fixed application-owned messages; never wrap external exception text."""
 
 MASK='[erased]'
 # Existing mutable private caches; no public posts, identity, institution or financial records.
@@ -38,9 +42,9 @@ def normalize(text):
 def _gate(conn):
  conn.execute("SET LOCAL TIME ZONE 'UTC'")
  if not conn.execute('SELECT pg_try_advisory_xact_lock(%s) AS ok',(eras.SCHEDULER_LOCK,)).fetchone()['ok']:
-  raise ValueError('Workers must be quiesced')
+  raise ErasureRefused('Workers must be quiesced')
  operation_locks.social(conn,exclusive=True);operation_locks.institutions(conn)
- if not society.clock(conn)['paused']:raise ValueError('Society must already be paused')
+ if not society.clock(conn)['paused']:raise ErasureRefused('Society must already be paused')
 
 
 def _rows(conn,table):
@@ -92,17 +96,17 @@ def _change(table,row,paths):
 
 def plan(conn,subject,terms=(),targets=None):
  _gate(conn)
- if not conn.execute('SELECT 1 FROM society_agents WHERE id=%s',(subject,)).fetchone():raise ValueError('Unknown subject')
- if len(terms)>100 or any(not isinstance(t,str) or not 4<=len(t.strip())<=500 for t in terms):raise ValueError('Invalid approved erasure terms')
+ if not conn.execute('SELECT 1 FROM society_agents WHERE id=%s',(subject,)).fetchone():raise ErasureRefused('Unknown subject')
+ if len(terms)>100 or any(not isinstance(t,str) or not 4<=len(t.strip())<=500 for t in terms):raise ErasureRefused('Invalid approved erasure terms')
  selected=None if targets is None else {(t['table'],t['id']) for t in targets}
  if selected is not None:
-  if not selected or len(selected)>1000:raise ValueError('Explicit private targets required')
+  if not selected or len(selected)>1000:raise ErasureRefused('Explicit private targets required')
   for table,identifier in selected:
-   if table not in SOURCES or type(identifier) is not int or identifier<1:raise ValueError('Invalid target')
+   if table not in SOURCES or type(identifier) is not int or identifier<1:raise ErasureRefused('Invalid target')
    row=conn.execute(sql.SQL('SELECT 1 FROM {} WHERE id=%s').format(sql.Identifier(table)),(identifier,)).fetchone()
-   if not row:raise ValueError('Unknown target')
+   if not row:raise ErasureRefused('Unknown target')
    if table=='society_artifact_versions' and not conn.execute('SELECT society_draft_is_private(%s) AS ok',(identifier,)).fetchone()['ok']:
-    raise ValueError('Previously public version requires separate review')
+    raise ErasureRefused('Previously public version requires separate review')
  normalized=[normalize(t) for t in terms];changes=[];exact=set();sources={} 
 
  for table in SOURCES:
@@ -154,36 +158,36 @@ def plan(conn,subject,terms=(),targets=None):
 
 def _lookup(conn,change):
  table=change['table']
- if table not in SOURCES|CACHES|DEPENDENTS or set(change['key'])!=set((SOURCES|CACHES|DEPENDENTS)[table][0]):raise ValueError('Invalid manifest')
+ if table not in SOURCES|CACHES|DEPENDENTS or set(change['key'])!=set((SOURCES|CACHES|DEPENDENTS)[table][0]):raise ErasureRefused('Invalid manifest')
  where=sql.SQL(' AND ').join(sql.SQL('{}=%s').format(sql.Identifier(k)) for k in change['key'])
  return conn.execute(sql.SQL('SELECT * FROM {} WHERE ').format(sql.Identifier(table))+where,tuple(change['key'].values())).fetchone()
 
 
 def erase(conn,subject,now,*,operator,reference,expected_digest=None,terms=(),targets=None,apply=False,attest=False):
  if not all(isinstance(v,str) and re.fullmatch(r'[A-Za-z0-9_.:-]{1,80}',v) for v in (operator,reference)):
-  raise ValueError('Opaque operator and verified request reference required')
+  raise ErasureRefused('Opaque operator and verified request reference required')
  prior=conn.execute('SELECT id,subject_id,manifest FROM society_privacy_erasures WHERE reference=%s',(reference,)).fetchone()
  if prior:
-  if prior['subject_id']!=subject:raise ValueError('Reference conflict')
+  if prior['subject_id']!=subject:raise ErasureRefused('Reference conflict')
   return {'erasure_id':prior['id'],'replayed':True,'objects':len(prior['manifest']['changes'])}
  manifest,digest=plan(conn,subject,terms,targets)
  result={'digest':digest,'objects':len(manifest['changes']),'by_table':{}}
  for change in manifest['changes']:result['by_table'][change['table']]=result['by_table'].get(change['table'],0)+1
  if not apply:return result
- if not attest or digest!=expected_digest:raise ValueError('Verified request attestation and exact fresh preview digest required')
+ if not attest or digest!=expected_digest:raise ErasureRefused('Verified request attestation and exact fresh preview digest required')
  return _apply(conn,manifest,now,operator,reference)|result
 
 
 def _apply(conn,manifest,now,operator,reference):
  if not all(isinstance(v,str) and re.fullmatch(r'[A-Za-z0-9_.:-]{1,80}',v) for v in (operator,reference)):
-  raise ValueError('Opaque operator/request references required')
+  raise ErasureRefused('Opaque operator/request references required')
  with conn.transaction():
   return _apply_contents(conn,manifest,now,operator,reference)
 
 
 def _apply_contents(conn,manifest,now,operator,reference):
  _gate(conn)
- if manifest.get('world')!=_world(conn):raise ValueError('Recovery world identity mismatch')
+ if manifest.get('world')!=_world(conn):raise ErasureRefused('Recovery world identity mismatch')
  nonce=secrets.token_hex(32)
  conn.execute("SELECT set_config('klados.erasure_nonce',%s,true)",(nonce,))
  row=conn.execute('INSERT INTO society_privacy_erasures(subject_id,operator_id,reference,transaction_id,nonce,manifest,created_at) VALUES (%s,%s,%s,pg_current_xact_id(),%s,%s,%s) RETURNING id',
@@ -191,19 +195,19 @@ def _apply_contents(conn,manifest,now,operator,reference):
  for change in manifest['changes']:
   record=_lookup(conn,change)
   if record is None:continue # backup predates the affected row
-  if record['created_at'].isoformat()!=change['created_at']:raise ValueError('Restore row identity mismatch')
+  if record['created_at'].isoformat()!=change['created_at']:raise ErasureRefused('Restore row identity mismatch')
   table=change['table']
   if table in DEPENDENTS:
    post_id=record.get('post_id',record.get('id'))
    link=conn.execute("SELECT object_id FROM society_institution_texts WHERE post_id=%s AND object_kind='artifact_version'",(post_id,)).fetchone()
    if (not link or not any(c['table']=='society_artifact_versions' and c['key'].get('id')==link['object_id'] for c in manifest['changes'])
        or not conn.execute('SELECT society_draft_is_private(%s) AS ok',(link['object_id'],)).fetchone()['ok']):
-    raise ValueError('Public history is outside private erasure scope')
+    raise ErasureRefused('Public history is outside private erasure scope')
   fields=(SOURCES|CACHES|DEPENDENTS)[table][1]
-  if table=='society_artifact_versions' and not conn.execute('SELECT society_draft_is_private(%s) AS ok',(record['id'],)).fetchone()['ok']:raise ValueError('Previously public version requires separate public-data review')
+  if table=='society_artifact_versions' and not conn.execute('SELECT society_draft_is_private(%s) AS ok',(record['id'],)).fetchone()['ok']:raise ErasureRefused('Previously public version requires separate public-data review')
   values={f:record[f] for f in fields}
   for path in change['paths']:
-   if not path or path[0] not in fields:raise ValueError('Invalid manifest path')
+   if not path or path[0] not in fields:raise ErasureRefused('Invalid manifest path')
    field=path[0];values[field]=_replace(values[field],path[1:])
   if table in ('society_private_messages','society_trust'):values['risk']={}
   if table=='society_posts':values.update(text=MASK+'\n'+MASK,status='withheld',flagged=True)
@@ -226,10 +230,10 @@ def _apply_contents(conn,manifest,now,operator,reference):
 
 def replay_manifest(conn,manifest,now,*,operator,reference,attest=False):
  # Offline restoration only, before serving a restored database; audited anew.
- if not attest or manifest.get('schema')!=1:raise ValueError('Verified restoration attestation required')
+ if not attest or manifest.get('schema')!=1:raise ErasureRefused('Verified restoration attestation required')
  prior=conn.execute('SELECT manifest FROM society_privacy_erasures WHERE reference=%s',(reference,)).fetchone()
  if prior:
-  if prior['manifest']!=manifest:raise ValueError('Recovery reference conflict')
+  if prior['manifest']!=manifest:raise ErasureRefused('Recovery reference conflict')
   return {'replayed':True}
  return _apply(conn,manifest,now,operator,reference)
 
@@ -248,25 +252,37 @@ def main(argv=None):
  args=parser.parse_args(argv)
  try:
   terms=json.loads(Path(args.terms_file).read_text(encoding='utf-8')) if args.terms_file else []
-  with db.connect(os.environ['ARENA_DSN']) as conn:
+  dsn=os.environ.get('ARENA_DATABASE_URL')
+  if not dsn:raise ErasureRefused('ARENA_DATABASE_URL is required')
+  try:connection=db.connect(dsn)
+  except (OperationalError,ProgrammingError):raise ErasureRefused('Database connection unavailable; verify ARENA_DATABASE_URL and database availability') from None
+  with connection as conn:
    if args.export_manifest:
     row=conn.execute('SELECT subject_id,manifest FROM society_privacy_erasures WHERE id=%s',(args.export_manifest,)).fetchone()
-    if not row or row['subject_id']!=args.subject:raise ValueError('Unknown erasure')
+    if not row or row['subject_id']!=args.subject:raise ErasureRefused('Unknown erasure')
     result=row['manifest']
    elif args.replay_manifest:
     raw=Path(args.replay_manifest).read_bytes()
     if not args.yes or len(raw)>64*1024*1024 or hashlib.sha256(raw).hexdigest()!=args.manifest_sha256:
-     raise ValueError('Exact approved recovery manifest required')
+     raise ErasureRefused('Exact approved recovery manifest required')
     manifest=json.loads(raw)
-    if manifest['subject_id']!=args.subject:raise ValueError('Subject mismatch')
+    if manifest['subject_id']!=args.subject:raise ErasureRefused('Subject mismatch')
     result=replay_manifest(conn,manifest,datetime.now(timezone.utc),operator=args.operator,reference=args.reference,attest=args.attest)
    else:
-    if args.all_authored==bool(args.target):raise ValueError('Choose all-authored or explicit targets')
+    if args.all_authored==bool(args.target):raise ErasureRefused('Choose all-authored or explicit targets')
     aliases={'message':'society_private_messages','topic':'society_conversations','draft':'society_artifact_versions'}
     targets=None if args.all_authored else [{'table':aliases[t.split(':')[0]],'id':int(t.split(':')[1])} for t in args.target]
     result=erase(conn,args.subject,datetime.now(timezone.utc),operator=args.operator,reference=args.reference,
      expected_digest=args.expected_digest,terms=terms,targets=targets,apply=args.yes,attest=args.attest)
   print(json.dumps(result,sort_keys=True));return 0
+ except ErasureRefused as error:
+  print('private_erasure_refused: '+str(error),file=__import__('sys').stderr);return 1
+ except (UndefinedTable,UndefinedFunction):
+  print('private_erasure_schema_unavailable: verify reviewed migrations through 0037 are installed',file=__import__('sys').stderr);return 1
+ except (LockNotAvailable,QueryCanceled,db.DatabaseBusy):
+  print('private_erasure_database_busy: quiesce workers and retry the preview with fresh evidence',file=__import__('sys').stderr);return 1
+ except (OSError,json.JSONDecodeError):
+  print('private_erasure_input_unavailable: verify manifest or terms file readability and valid JSON',file=__import__('sys').stderr);return 1
  except Exception:
   print('private_erasure_refused',file=__import__('sys').stderr);return 1
 
