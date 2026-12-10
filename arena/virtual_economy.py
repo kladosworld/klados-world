@@ -19,7 +19,9 @@ ACTIONS = frozenset(
     )
 )
 MAX_UNITS = 9007199254740991
-ECONOMY_LOCK = 73423320  # shared read snapshots; writer takes after institution/actor locks
+ECONOMY_LOCK = (
+    73423320  # Writers only, after institution/actor locks; reads use one MVCC statement.
+)
 
 
 def fail(code="virtual_action_unavailable"):
@@ -349,89 +351,98 @@ def apply(conn, rules, actor, tick, action, now, *, action_key, request_hash):
     return outcome
 
 
-def view(conn, now):
-    conn.execute("SELECT pg_advisory_xact_lock_shared(%s)", (ECONOMY_LOCK,))
-    assets = []
-    for a in conn.execute("SELECT * FROM society_virtual_assets ORDER BY id DESC LIMIT 50"):
-        meta = competitions._public_version(conn, a["version_id"])
-        assets.append(
-            {
-                "id": a["id"],
-                "kind": a["kind"],
-                "issuer": a["issuer"],
-                "supply": a["supply"],
-                "artifact_id": meta["artifact_id"] if meta else None,
-                "title": meta["title"] if meta else "Metadata unavailable",
-                "metadata_visible": bool(meta),
-                "version_id": a["version_id"],
-            }
-        )
-    offers = [
-        dict(r, expires_at=r["expires_at"].isoformat(), created_at=r["created_at"].isoformat())
-        for r in conn.execute(
-            "SELECT * FROM society_virtual_offers WHERE status='open' AND expires_at>%s ORDER BY id DESC LIMIT 50",
-            (now,),
-        )
+def _dates(rows, *fields):
+    # Normalize database JSON timestamps to the existing datetime.isoformat wire
+    # format, including fractional-second precision. This does not read the DB.
+    return [
+        dict(row, **{key: datetime.fromisoformat(row[key]).isoformat() for key in fields})
+        for row in rows
     ]
-    rewards = [
-        dict(r, expires_at=r["expires_at"].isoformat(), created_at=r["created_at"].isoformat())
-        for r in conn.execute("SELECT * FROM society_virtual_rewards ORDER BY id DESC LIMIT 50")
-    ]
-    transactions = [
-        dict(r, created_at=r["created_at"].isoformat())
-        for r in conn.execute(
-            "SELECT t.id,t.actor_id,t.kind,t.reference,t.created_at,COALESCE((SELECT jsonb_agg(jsonb_build_object('asset_id',e.asset_id,'owner',e.owner,'delta',e.delta) ORDER BY e.id) FROM society_virtual_entries e WHERE e.transaction_id=t.id),'[]'::jsonb) AS entries FROM society_virtual_transactions t ORDER BY t.id DESC LIMIT 50"
-        )
-    ]
-    return {
-        "transactions": transactions,
+
+
+def view(conn, now, *, actor=None):
+    # One statement -> one committed MVCC snapshot for all sections AND visibility.
+    # No read-side advisory lock: a slow public read cannot stall institutional writes.
+    row = conn.execute(
+        creations.PUBLIC
+        + """, listed_assets AS MATERIALIZED (
+        SELECT * FROM society_virtual_assets ORDER BY id DESC LIMIT 50
+    ), asset_metadata AS MATERIALIZED (
+        SELECT id,artifact_id,title FROM public_versions
+        WHERE id IN (SELECT version_id FROM listed_assets)
+    ), listed_transactions AS MATERIALIZED (
+        SELECT id,actor_id,kind,reference,created_at FROM society_virtual_transactions ORDER BY id DESC LIMIT 50
+    ), transaction_entries AS (
+        SELECT e.transaction_id,jsonb_agg(jsonb_build_object('asset_id',e.asset_id,'owner',e.owner,'delta',e.delta) ORDER BY e.id) AS entries
+        FROM society_virtual_entries e JOIN listed_transactions t ON t.id=e.transaction_id GROUP BY e.transaction_id
+    ) SELECT
+      COALESCE((SELECT jsonb_agg(jsonb_build_object('id',a.id,'kind',a.kind,'issuer',a.issuer,'supply',a.supply,
+        'artifact_id',m.artifact_id,'title',COALESCE(m.title,'Metadata unavailable'),'metadata_visible',m.id IS NOT NULL,
+        'version_id',a.version_id) ORDER BY a.id DESC) FROM listed_assets a LEFT JOIN asset_metadata m ON m.id=a.version_id),'[]'::jsonb) AS assets,
+      COALESCE((SELECT jsonb_agg(to_jsonb(o) ORDER BY o.id DESC) FROM (
+        SELECT * FROM society_virtual_offers WHERE status='open' AND expires_at>%s ORDER BY id DESC LIMIT 50) o),'[]'::jsonb) AS offers,
+      COALESCE((SELECT jsonb_agg(to_jsonb(r) ORDER BY r.id DESC) FROM (
+        SELECT * FROM society_virtual_rewards ORDER BY id DESC LIMIT 50) r),'[]'::jsonb) AS rewards,
+      COALESCE((SELECT jsonb_agg(to_jsonb(t)||jsonb_build_object('entries',COALESCE(e.entries,'[]'::jsonb)) ORDER BY t.id DESC)
+        FROM listed_transactions t LEFT JOIN transaction_entries e ON e.transaction_id=t.id),'[]'::jsonb) AS transactions,
+      COALESCE((SELECT jsonb_agg(to_jsonb(b) ORDER BY b.asset_id) FROM (
+        SELECT asset_id,quantity FROM society_virtual_balances WHERE owner=%s AND quantity>0 ORDER BY asset_id LIMIT 10) b),'[]'::jsonb) AS your_balances
+    """,
+        (now, "agent:" + actor if actor is not None else None),
+    ).fetchone()
+    result = {
+        "assets": row["assets"],
+        "offers": _dates(row["offers"], "created_at", "expires_at"),
+        "rewards": _dates(row["rewards"], "created_at", "expires_at"),
+        "transactions": _dates(row["transactions"], "created_at"),
         "schema": 1,
         "virtual_only": True,
         "server_time_utc": now.isoformat(),
-        "assets": assets,
-        "offers": offers,
-        "rewards": rewards,
         "limit": 50,
         "complete": False,
         "real_money": False,
         "redeemable": False,
     }
+    if actor is not None:
+        result.update(your_balances=row["your_balances"], balance_limit=10)
+    return result
 
 
 def history(conn, aid, after_id=0, *, after_owner="", actor=None):
-    conn.execute("SELECT pg_advisory_xact_lock_shared(%s)", (ECONOMY_LOCK,))
-    a = asset(conn, aid, visible=False)
-    rows = conn.execute(
-        "SELECT e.id,e.transaction_id,e.owner,e.delta,t.kind,t.actor_id,t.created_at FROM society_virtual_entries e JOIN society_virtual_transactions t ON t.id=e.transaction_id WHERE e.asset_id=%s AND e.id>%s ORDER BY e.id LIMIT 101",
-        (aid, after_id),
-    ).fetchall()
-    balances = conn.execute(
-        "SELECT owner,quantity FROM society_virtual_balances WHERE asset_id=%s AND owner>%s ORDER BY owner LIMIT 101",
-        (aid, after_owner),
-    ).fetchall()
-    own = (
-        conn.execute(
-            "SELECT quantity FROM society_virtual_balances WHERE asset_id=%s AND owner=%s",
-            (aid, "agent:" + actor),
-        ).fetchone()
-        if actor
-        else None
-    )
+    # Pagination, balance total, own balance and immutable entries share the same
+    # snapshot, without pinning a lock until the caller's transaction ends.
+    row = conn.execute(
+        """WITH chosen_asset AS (
+      SELECT * FROM society_virtual_assets WHERE id=%s
+    ), page_entries AS (
+      SELECT e.id,e.transaction_id,e.owner,e.delta,t.kind,t.actor_id,t.created_at
+      FROM society_virtual_entries e JOIN society_virtual_transactions t ON t.id=e.transaction_id
+      WHERE e.asset_id=(SELECT id FROM chosen_asset) AND e.id>%s ORDER BY e.id LIMIT 101
+    ), page_balances AS (
+      SELECT owner,quantity FROM society_virtual_balances
+      WHERE asset_id=(SELECT id FROM chosen_asset) AND owner>%s ORDER BY owner LIMIT 101
+    ) SELECT a.id AS asset_id,a.supply,
+      COALESCE((SELECT jsonb_agg(to_jsonb(e) ORDER BY e.id) FROM page_entries e),'[]'::jsonb) AS entries,
+      COALESCE((SELECT jsonb_agg(to_jsonb(b) ORDER BY b.owner) FROM page_balances b),'[]'::jsonb) AS balances,
+      COALESCE((SELECT quantity FROM society_virtual_balances WHERE asset_id=a.id AND owner=%s),0) AS your_balance,
+      (SELECT COALESCE(sum(quantity),0) FROM society_virtual_balances WHERE asset_id=a.id) AS observed_balance_total
+    FROM chosen_asset a""",
+        (aid, after_id, after_owner, "agent:" + actor if actor is not None else None),
+    ).fetchone()
+    if not row:
+        fail()
+    entries = _dates(row["entries"], "created_at")
+    balances = row["balances"]
     return {
-        "asset_id": aid,
-        "supply": a["supply"],
-        "entries": [dict(r, created_at=r["created_at"].isoformat()) for r in rows[:100]],
-        "has_more": len(rows) > 100,
-        "next_after_id": rows[99]["id"] if len(rows) >= 100 else None,
-        "balances": [dict(r) for r in balances[:100]],
-        "your_balance": own["quantity"] if own else 0,
+        "asset_id": row["asset_id"],
+        "supply": row["supply"],
+        "entries": entries[:100],
+        "has_more": len(entries) > 100,
+        "next_after_id": entries[99]["id"] if len(entries) >= 100 else None,
+        "balances": balances[:100],
+        "your_balance": row["your_balance"],
         "balance_limit": 100,
         "balances_complete": len(balances) <= 100,
         "next_after_owner": balances[99]["owner"] if len(balances) >= 100 else None,
-        "observed_balance_total": int(
-            conn.execute(
-                "SELECT COALESCE(sum(quantity),0) AS n FROM society_virtual_balances WHERE asset_id=%s",
-                (aid,),
-            ).fetchone()["n"]
-        ),
+        "observed_balance_total": int(row["observed_balance_total"]),
     }

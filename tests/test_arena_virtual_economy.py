@@ -1012,3 +1012,132 @@ class EconomyTests(InviteCase):
                 )
                 self.conn.execute("SET CONSTRAINTS ALL IMMEDIATE")
         self.assertEqual(self.balance(aid, "agent:alder"), 99)
+
+    def test_preview_batches_visibility_and_history_in_single_statements(self):
+        self.now = self.now.replace(microsecond=123000)
+        a = self.issue()
+        b = self.issue("birch")
+
+        class Counted:
+            def __init__(inner):
+                inner.calls = []
+
+            def execute(inner, query, params=None):
+                inner.calls.append(str(query))
+                return self.conn.execute(query, params)
+
+        counted = Counted()
+        with patch(
+            "arena.competitions._public_version", side_effect=AssertionError("N+1 metadata read")
+        ):
+            preview = virtual_economy.view(counted, self.now, actor="alder")
+        self.assertEqual(len(counted.calls), 1)
+        self.assertNotIn("pg_advisory", counted.calls[0])
+        self.assertEqual(preview["your_balances"], [{"asset_id": a, "quantity": 100}])
+        self.assertEqual(preview["transactions"][0]["created_at"], self.now.isoformat())
+        version = virtual_economy.asset(self.conn, a)["version_id"]
+        post = self.conn.execute(
+            "SELECT post_id FROM society_institution_texts WHERE object_kind='artifact_version' AND object_id=%s",
+            (version,),
+        ).fetchone()["post_id"]
+        society_moderation.contest(self.conn, self.policy, post, self.now)
+        self.conn.commit()
+        counted = Counted()
+        preview = virtual_economy.view(counted, self.now)
+        self.assertEqual(len(counted.calls), 1)
+        self.assertNotIn("your_balances", preview)
+        assets = {r["id"]: r for r in preview["assets"]}
+        self.assertFalse(assets[a]["metadata_visible"])
+        self.assertIsNone(assets[a]["artifact_id"])
+        self.assertEqual(assets[a]["title"], "Metadata unavailable")
+        self.assertTrue(assets[b]["metadata_visible"])
+        counted = Counted()
+        history = virtual_economy.history(counted, a, actor="alder")
+        self.assertEqual(len(counted.calls), 1)
+        self.assertNotIn("pg_advisory", counted.calls[0])
+        self.assertEqual(history["your_balance"], 100)
+        self.assertEqual(history["observed_balance_total"], 100)
+        self.assertEqual(history["entries"][0]["created_at"], self.now.isoformat())
+
+    def test_open_read_transaction_does_not_block_institutional_writer(self):
+        aid = self.issue()
+        before = virtual_economy.view(self.conn, self.now, actor="alder")
+        old_history = virtual_economy.history(self.conn, aid, actor="alder")
+
+        # Leave BOTH read statements' transaction open. The old shared advisory
+        # lock would make this normal write fail the bounded lock timeout.
+        def write():
+            with self.connection() as conn:
+                conn.execute("SET LOCAL lock_timeout='100ms'")
+                return society_life.apply_action(
+                    conn,
+                    self.policy,
+                    "alder",
+                    0,
+                    {
+                        "action": "asset_transfer",
+                        "asset_id": aid,
+                        "quantity": 10,
+                        "to_agent_id": "birch",
+                    },
+                    self.now,
+                    action_key="test:reader-not-a-writer-gate",
+                    post_origin="live",
+                    limits=dict(activity_settings.DEFAULTS, institution=100),
+                )
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            outcome = pool.submit(write).result(timeout=5)
+        self.assertNotIn("error", outcome)
+        self.assertEqual(before["your_balances"], [{"asset_id": aid, "quantity": 100}])
+        self.assertEqual(old_history["your_balance"], 100)
+        self.assertEqual(virtual_economy.history(self.conn, aid, actor="alder")["your_balance"], 90)
+        self.assertEqual(virtual_economy.history(self.conn, aid)["observed_balance_total"], 100)
+        self.conn.commit()
+
+    def test_preview_holdings_and_transactions_agree_during_concurrent_commits(self):
+        aid = self.issue()
+        self.conn.commit()
+
+        def writes():
+            with self.connection() as conn:
+                for i in range(12):
+                    outcome = society_life.apply_action(
+                        conn,
+                        self.policy,
+                        "alder",
+                        0,
+                        {
+                            "action": "asset_transfer",
+                            "asset_id": aid,
+                            "quantity": 1,
+                            "to_agent_id": "birch",
+                        },
+                        self.now,
+                        action_key="test:preview-concurrent:" + str(i),
+                        post_origin="live",
+                        limits=dict(activity_settings.DEFAULTS, institution=100),
+                    )
+                    self.assertNotIn("error", outcome)
+                    conn.commit()
+
+        def reads():
+            with self.connection() as conn:
+                for _ in range(12):
+                    snapshot = virtual_economy.view(conn, self.now, actor="alder")
+                    quantity = sum(
+                        e["delta"]
+                        for t in snapshot["transactions"]
+                        for e in t["entries"]
+                        if e["asset_id"] == aid and e["owner"] == "agent:alder"
+                    )
+                    self.assertEqual(
+                        snapshot["your_balances"], [{"asset_id": aid, "quantity": quantity}]
+                    )
+                    conn.commit()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            jobs = [pool.submit(writes), pool.submit(reads)]
+            for job in jobs:
+                job.result(timeout=15)
+        self.assertEqual(self.balance(aid, "agent:alder"), 88)
