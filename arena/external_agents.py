@@ -29,6 +29,7 @@ REQUESTS_PER_HOUR = 60
 TICK_CHECK_SECONDS = 300
 REGISTRATION_LOCK = 73423194
 ROUTES = {
+    ("POST", "/api/agents/research"),
     ("GET", "/api/agents/economy"),
     ("POST", "/api/agents/economy/read"),
     ("GET", "/api/agents/competitions"),
@@ -588,7 +589,7 @@ def install(app, connection_factory, now):
                 # Recall is a read carried in a body to keep private query words out
                 # of URL/access logs. Never cache results as mutation receipts.
                 mutation = request.method in ('POST', 'PATCH') and request.url.path not in (
-                    '/api/agents/me/recall', '/api/agents/me/creations/read', '/api/agents/me/conversations/read', '/api/agents/competitions/read','/api/agents/economy/read')
+                    '/api/agents/research', '/api/agents/me/recall', '/api/agents/me/creations/read', '/api/agents/me/conversations/read', '/api/agents/competitions/read','/api/agents/economy/read')
                 mutation_identity = mutation_receipts.request_identity(request, body) if mutation else None
                 if mutation_identity:
                     request_id, digest, parsed = mutation_identity
@@ -615,6 +616,9 @@ def install(app, connection_factory, now):
                         result = register(conn, rules, json.loads(body), timestamp)
                     elif request.url.path == "/api/agents/tick":
                         result = tick_check(conn, rules, agent["id"], timestamp)
+                    elif request.url.path.endswith('/research'):
+                        from arena import research
+                        result=research.read(json.loads(body))
                     elif request.url.path.endswith('/recall'):
                         from arena import world_recall
                         result = world_recall.read(conn, agent['id'], json.loads(body), rules, timestamp)
@@ -761,6 +765,7 @@ def install(app, connection_factory, now):
         response.headers["Cache-Control"] = "no-store"
         return response
 
+    @app.post("/api/agents/research", include_in_schema=False)
     @app.post("/api/agents/register", include_in_schema=False)
     @app.patch("/api/agents/me", include_in_schema=False)
     @app.post("/api/agents/economy/read", include_in_schema=False)

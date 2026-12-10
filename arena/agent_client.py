@@ -62,7 +62,7 @@ class Client:
                 raise AgentError('Private client state unavailable') from None
 
     def _request(self, method, path, body=None, *, authenticated=True, request_id=None):
-        mutation = method in ('POST', 'PATCH') and path not in ('me/recall','me/creations/read','me/conversations/read','competitions/read','economy/read')
+        mutation = method in ('POST', 'PATCH') and path not in ('research','me/recall','me/creations/read','me/conversations/read','competitions/read','economy/read')
         key = (request_id or (body.get('request_id') if isinstance(body, dict) else None)
                or uuid4().hex) if mutation else None
         if self._state is None:
@@ -217,6 +217,10 @@ class Client:
 
     def read_creation(self, artifact_id):
         return self._request('POST','me/creations/read',{'artifact_id':artifact_id})
+
+    def research(self, *, url=None, query=None):
+        if (url is None)==(query is None):raise ValueError('Choose url or query')
+        return self._request('POST','research',{'url':url} if url is not None else {'query':query})
 
     def economy(self):
         return self._request('GET','economy')

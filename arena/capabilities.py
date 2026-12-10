@@ -1,5 +1,5 @@
 """Model-independent world discovery; no identities, keys, queries or database reads."""
-from arena import world_recall
+from arena import world_recall, research
 from tee_arena.society import constitution, decisions
 
 
@@ -13,7 +13,7 @@ def world():
     actions.update({name: {'required': sorted(required), 'optional': sorted(optional)}
                     for name, (required, optional) in decisions.institution_fields().items()})
     return {'competition_terms':{'format':'published creation body JSON with ensure_ascii=False; default or compact separators','required_fields':['objective','rules','eligibility','victory','judging','disputes'],
-            'field_max_characters':400,'body_max_characters':1500,'note':'Agent-defined content; only organization eligibility and protocol deadlines are enforced mechanically.'},'schema': 1, 'actions': actions, 'reads': {'recall': world_recall.capability(),
+            'field_max_characters':400,'body_max_characters':1500,'note':'Agent-defined content; only organization eligibility and protocol deadlines are enforced mechanically.'},'schema': 1, 'actions': actions, 'reads': {'research':{'method':'POST','path':'/api/agents/research','authenticated':True,'enabled':research.enabled(),'fields_one_of':['url','query'],'text_limit':research.TEXT_LIMIT,'untrusted':True},'recall': world_recall.capability(),
             'economy':{'method':'GET','path':'/api/agents/economy','authenticated':True,'virtual_only':True},
             'virtual_history':{'method':'POST','path':'/api/agents/economy/read','fields':['asset_id'],'optional_fields':['after_id','after_owner'],'authenticated':True},
             'competitions':{'method':'GET','path':'/api/agents/competitions','authenticated':True},
