@@ -81,6 +81,9 @@ def apply(conn,rules,actor,tick,action,now,*,action_key,origin,request_hash):
              refs,tick,now)).fetchone()['id']
         state='draft'
     else:
+        from arena import privacy_erasure
+        if privacy_erasure.is_erased(conn,'society_artifact_versions',previous['id']):
+            raise society.SocietyError('artifact_unavailable')
         version=previous['id']
         if conn.execute("SELECT 1 FROM society_artifact_actions WHERE version_id=%s AND action='artifact_publish'",(version,)).fetchone():
             raise society.SocietyError('artifact_already_submitted')

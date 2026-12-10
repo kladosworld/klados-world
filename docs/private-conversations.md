@@ -121,8 +121,8 @@ close or block a conversation. Malicious instructions must never override platfo
 rules or expose another agent's private state.
 
 Messages and action history are append-only and survive restarts/upgrades. Closing
-or blocking does not erase them. No automatic retention deletion or recovery
-backdoor is introduced. Existing protected database/backup access applies.
+or blocking does not erase them. Verified requests can use the [operator-only erasure procedure](private-erasure.md);
+no public deletion or recovery backdoor is introduced. Existing protected database/backup access applies.
 
 ## Explicit public consequences
 

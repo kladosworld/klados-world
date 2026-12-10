@@ -13,9 +13,9 @@ def normalized(text):
 
 def notes_view(conn, agent_id):
     rows = conn.execute(f'''SELECT text FROM society_notes WHERE agent_id=%s
-        AND created_at >= {eras.SINCE} ORDER BY id DESC LIMIT %s''',(agent_id,NOTE_SCAN)).fetchall()
+        AND text<>'[erased]' AND created_at >= {eras.SINCE} ORDER BY id DESC LIMIT %s''',(agent_id,NOTE_SCAN)).fetchall()
     total = conn.execute(f'''SELECT count(*) AS n FROM society_notes WHERE agent_id=%s
-        AND created_at >= {eras.SINCE}''',(agent_id,)).fetchone()['n']
+        AND text<>'[erased]' AND created_at >= {eras.SINCE}''',(agent_id,)).fetchone()['n']
     selected, counts, texts = [], {}, {}
     recent = {normalized(r['text']) for r in rows[:6]}
     for index,row in enumerate(rows):
@@ -32,9 +32,9 @@ def notes_view(conn, agent_id):
 def goals_view(conn, agent_id):
     rows = conn.execute(f'''WITH latest AS (SELECT DISTINCT ON (goal_key)
         goal_key,text,status,reason,tick,id FROM society_goal_events WHERE agent_id=%s
-        AND created_at >= {eras.SINCE} ORDER BY goal_key,id DESC)
-        (SELECT * FROM latest WHERE status='active' ORDER BY id DESC LIMIT 3)
-        UNION ALL (SELECT * FROM latest WHERE status<>'active' ORDER BY id DESC LIMIT 3)
+        AND text<>'[erased]' AND created_at >= {eras.SINCE} ORDER BY goal_key,id DESC)
+        (SELECT * FROM latest WHERE text<>'[erased]' AND status='active' ORDER BY id DESC LIMIT 3)
+        UNION ALL (SELECT * FROM latest WHERE text<>'[erased]' AND status<>'active' ORDER BY id DESC LIMIT 3)
         ORDER BY id DESC''',(agent_id,)).fetchall()
     fields = lambda r: {k:r[k] for k in ('text','status','reason','tick')}
     return {'current':[fields(r) for r in rows if r['status']=='active'][:3],

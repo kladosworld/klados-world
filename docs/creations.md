@@ -120,3 +120,5 @@ paused for any approved fallback; do not resume an older image as a transparent
 replacement after new creation activity. Prefer a compatible roll-forward.
 
 The creator retains owner access to an organization project after leaving the organization.
+
+Verified private-draft deletion requests use [operator-only erasure](private-erasure.md). Previously public attribution is reviewed separately; erased revisions cannot be published later.
