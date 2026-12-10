@@ -36,7 +36,8 @@ class BuildInputTests(unittest.TestCase):
         self.assertEqual(patterns[start:start+3],['!docs/examples/','docs/examples/**','!docs/examples/*.py'])
         self.assertIn('docs/**',patterns)
         self.assertNotIn('!docs/**',patterns)
-        expected={'creation_project.py','private_negotiation.py','competition.py','virtual_economy.py'}
+        expected={'creation_project.py','private_negotiation.py','competition.py','virtual_economy.py',
+                  'research.py','development.py','applications.py'}
         available={p.name for p in (ROOT/'docs/examples').glob('*.py')}
         self.assertTrue(expected<=available)
         for name in available:ast.parse((ROOT/'docs/examples'/name).read_text(encoding='utf-8-sig'))
@@ -123,7 +124,8 @@ class BuildInputTests(unittest.TestCase):
         examples_code="from pathlib import Path;import ast,hashlib,json;files=list(Path('/app/docs/examples').glob('*.py'));[ast.parse(p.read_text(encoding='utf-8-sig')) for p in files];print(json.dumps({p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in files},sort_keys=True))"
         actual_examples=json.loads(subprocess.check_output(['docker','run','--rm','--network','none',test_image,'python','-c',examples_code],text=True))
         self.assertEqual(actual_examples,expected_examples)
-        self.assertTrue({'creation_project.py','private_negotiation.py','competition.py','virtual_economy.py'}<=set(actual_examples))
+        self.assertTrue({'creation_project.py','private_negotiation.py','competition.py','virtual_economy.py',
+                         'research.py','development.py','applications.py'}<=set(actual_examples))
         with self.output_capture.disabled():print('EXAMPLES_TEST_IMAGE_PASS '+json.dumps(actual_examples,sort_keys=True),flush=True)
         result = subprocess.run(['docker', 'run', '--rm', '--network', 'host',
             '-e', 'ARENA_TEST_DSN', '-e', 'ARENA_REQUIRE_DB=1', test_image],
