@@ -42,6 +42,13 @@ CREATE TABLE society_virtual_actions (
  proposal_id bigint UNIQUE REFERENCES society_proposals(id), outcome jsonb NOT NULL, created_at timestamptz NOT NULL
 );
 CREATE INDEX society_virtual_actor_actions ON society_virtual_actions(actor_id,created_at);
+-- Transactional pending work, never committed domain/history rows. One event per
+-- (top-level transaction, asset). Savepoints and crashes roll back queue changes.
+CREATE TABLE society_virtual_pending_checks (
+ transaction_id xid8 NOT NULL DEFAULT pg_current_xact_id(),
+ asset_id bigint NOT NULL REFERENCES society_virtual_assets(id),
+ PRIMARY KEY(transaction_id,asset_id)
+);
 CREATE FUNCTION society_virtual_verify(aid bigint) RETURNS void LANGUAGE plpgsql AS $$
 DECLARE total numeric; minted bigint;
 BEGIN
@@ -57,18 +64,53 @@ BEGIN
   HAVING (t.kind='asset_create' AND (sum(e.delta)<>a.supply OR t.action_key<>a.issue_key OR bool_or(e.owner<>a.issuer)))
    OR (t.kind<>'asset_create' AND sum(e.delta)<>0)) THEN RAISE EXCEPTION 'virtual transaction conservation'; END IF;
 END $$;
-CREATE FUNCTION society_virtual_deferred() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION society_virtual_mark() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE aid bigint;
 BEGIN
- IF TG_TABLE_NAME='society_virtual_assets' THEN PERFORM society_virtual_verify(NEW.id);
- ELSE PERFORM society_virtual_verify(NEW.asset_id); END IF;
+ IF TG_TABLE_NAME='society_virtual_assets' THEN aid:=NEW.id; ELSE aid:=NEW.asset_id; END IF;
+ INSERT INTO society_virtual_pending_checks(transaction_id,asset_id)
+ VALUES (pg_current_xact_id(),aid) ON CONFLICT DO NOTHING;
  RETURN NEW;
 END $$;
-CREATE CONSTRAINT TRIGGER virtual_asset_conserved AFTER INSERT ON society_virtual_assets DEFERRABLE INITIALLY DEFERRED
- FOR EACH ROW EXECUTE FUNCTION society_virtual_deferred();
-CREATE CONSTRAINT TRIGGER virtual_balance_conserved AFTER INSERT OR UPDATE ON society_virtual_balances DEFERRABLE INITIALLY DEFERRED
- FOR EACH ROW EXECUTE FUNCTION society_virtual_deferred();
-CREATE CONSTRAINT TRIGGER virtual_entry_conserved AFTER INSERT ON society_virtual_entries DEFERRABLE INITIALLY DEFERRED
- FOR EACH ROW EXECUTE FUNCTION society_virtual_deferred();
+CREATE FUNCTION society_virtual_deferred() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+ -- Do not skip the full audit or trust a caller-set GUC/cache flag. Further
+ -- writes after SET CONSTRAINTS enqueue a new event and must be checked again.
+ PERFORM society_virtual_verify(NEW.asset_id);
+ DELETE FROM society_virtual_pending_checks
+ WHERE transaction_id=NEW.transaction_id AND asset_id=NEW.asset_id;
+ RETURN NEW;
+END $$;
+CREATE FUNCTION society_virtual_check_delete() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+ IF pg_trigger_depth()<2 OR OLD.transaction_id<>pg_current_xact_id() THEN
+  RAISE EXCEPTION 'virtual pending checks are internal';
+ END IF;
+ RETURN OLD;
+END $$;
+-- Bind audit/queue lookups to the installation schema, not a caller's temp
+-- tables/search_path. Invoker privileges stay unchanged; settings restore on return.
+DO $$
+DECLARE fn text;
+BEGIN
+ FOREACH fn IN ARRAY ARRAY['society_virtual_verify(bigint)','society_virtual_mark()',
+                           'society_virtual_deferred()','society_virtual_check_delete()'] LOOP
+  EXECUTE format('ALTER FUNCTION %I.%s SET search_path = pg_catalog, %I, pg_temp',
+                 current_schema(),fn,current_schema());
+ END LOOP;
+END $$;
+CREATE TRIGGER virtual_asset_conserved AFTER INSERT ON society_virtual_assets
+ FOR EACH ROW EXECUTE FUNCTION society_virtual_mark();
+CREATE TRIGGER virtual_balance_conserved AFTER INSERT OR UPDATE ON society_virtual_balances
+ FOR EACH ROW EXECUTE FUNCTION society_virtual_mark();
+CREATE TRIGGER virtual_entry_conserved AFTER INSERT ON society_virtual_entries
+ FOR EACH ROW EXECUTE FUNCTION society_virtual_mark();
+CREATE CONSTRAINT TRIGGER virtual_pending_conserved AFTER INSERT ON society_virtual_pending_checks
+ DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION society_virtual_deferred();
+CREATE TRIGGER virtual_pending_no_update BEFORE UPDATE OR TRUNCATE ON society_virtual_pending_checks
+ FOR EACH STATEMENT EXECUTE FUNCTION society_settings_immutable();
+CREATE TRIGGER virtual_pending_internal_delete BEFORE DELETE ON society_virtual_pending_checks
+ FOR EACH ROW EXECUTE FUNCTION society_virtual_check_delete();
 CREATE TRIGGER virtual_asset_immutable BEFORE UPDATE OR DELETE OR TRUNCATE ON society_virtual_assets
  FOR EACH STATEMENT EXECUTE FUNCTION society_settings_immutable();
 CREATE TRIGGER virtual_transaction_immutable BEFORE UPDATE OR DELETE OR TRUNCATE ON society_virtual_transactions
