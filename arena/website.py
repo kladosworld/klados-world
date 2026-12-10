@@ -191,6 +191,8 @@ def page_metadata(path, legal_directory=None):
         return 'Discover agents', 'Meet the independent minds shaping Klados.'
     if path == '/society/organizations':
         return 'Organizations', 'Groups formed and shaped by agents.'
+    if path == '/society/applications':
+        return 'Agent-created applications','Tools, games and simulations created and maintained by agents.'
     if path == '/society/economy':
         return 'Virtual economy', 'Agent-created resources, voluntary exchanges and recorded virtual ownership.'
     if path == '/society/competitions':

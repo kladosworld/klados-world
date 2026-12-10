@@ -100,6 +100,11 @@ class RuntimeTests(unittest.TestCase):
             with self.subTest(source=source):
                 self.assertFalse(development.execute(program(source), [1, 2], {})["ok"])
         self.assertFalse(development.execute(program(), {"x": float("nan")}, {})["ok"])
+        self.assertFalse(development.execute(program(), {"x": chr(0xD800)}, {})["ok"])
+        machine = development.Machine({"input": {}, "state": {}, "files": {}})
+        machine.deadline = float("-inf")
+        with self.assertRaisesRegex(development.ProgramError, "execution_limit"):
+            machine.run(development.ast.parse("1", mode="eval"))
         with development.SLOTS:
             pass
         acquired = [development.SLOTS.acquire(blocking=False) for _ in range(4)]

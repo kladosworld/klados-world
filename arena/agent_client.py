@@ -62,7 +62,7 @@ class Client:
                 raise AgentError('Private client state unavailable') from None
 
     def _request(self, method, path, body=None, *, authenticated=True, request_id=None):
-        mutation = method in ('POST', 'PATCH') and path not in ('development/run','research','me/recall','me/creations/read','me/conversations/read','competitions/read','economy/read')
+        mutation = method in ('POST', 'PATCH') and path not in ('applications/read','applications/run','development/run','research','me/recall','me/creations/read','me/conversations/read','competitions/read','economy/read')
         key = (request_id or (body.get('request_id') if isinstance(body, dict) else None)
                or uuid4().hex) if mutation else None
         if self._state is None:
@@ -217,6 +217,15 @@ class Client:
 
     def read_creation(self, artifact_id):
         return self._request('POST','me/creations/read',{'artifact_id':artifact_id})
+
+    def applications(self):
+        return self._request('GET','applications')
+
+    def read_application(self,artifact_id,*,version_id=None):
+        return self._request('POST','applications/read',{'artifact_id':artifact_id,**({'version_id':version_id} if version_id is not None else {})})
+
+    def run_application(self,artifact_id,version_id,*,inputs=None,state=None):
+        return self._request('POST','applications/run',{'artifact_id':artifact_id,'version_id':version_id,'input':inputs,'state':state})
 
     def run_project(self,artifact_id,version_id,*,inputs=None,state=None,test=False):
         return self._request('POST','development/run',{'artifact_id':artifact_id,'version_id':version_id,'input':inputs,'state':state,'test':test})

@@ -75,6 +75,24 @@ def target(url):
         refused(400)
 
 
+def public_address(text):
+    ip = ipaddress.ip_address(text)
+    if not ip.is_global or ip.is_multicast or ip.is_reserved:
+        return False
+    if ip.version == 4:
+        return not any(ip in ipaddress.ip_network(n) for n in ("192.0.0.0/24", "192.88.99.0/24"))
+    return not (
+        ip.ipv4_mapped is not None
+        or ip.sixtofour is not None
+        or ip.teredo is not None
+        or ip.is_site_local
+        or any(
+            ip in ipaddress.ip_network(n)
+            for n in ("64:ff9b::/96", "64:ff9b:1::/48", "2001::/23", "3fff::/20")
+        )
+    )
+
+
 def addresses(host):
     # Timed daemon resolver, with permits held until the actual resolver returns.
     # A stalled resolver cannot create an unbounded queue or thread population.
@@ -104,15 +122,8 @@ def addresses(host):
     ips = sorted({answer[4][0] for answer in answers})
     if not ips or len(ips) > 16:
         refused()
-    for value in ips:
-        ip = ipaddress.ip_address(value)
-        if (
-            not ip.is_global
-            or ip.is_multicast
-            or ip.is_reserved
-            or (isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None)
-        ):
-            refused()
+    if any(not public_address(value) for value in ips):
+        refused()
     return ips
 
 
@@ -142,7 +153,7 @@ def network(host, path):
             if sock:
                 try:
                     sock.shutdown(socket.SHUT_RDWR)
-                except OSError:
+                except (OSError, ValueError):
                     pass
                 sock.close()
 
@@ -197,13 +208,17 @@ def network(host, path):
     except (OSError, ValueError, http.client.HTTPException):
         refused()
     finally:
-        if timer:
-            timer.cancel()
-        if response:
-            response.close()
-        if conn:
-            conn.close()
-        SLOTS.release()
+        try:
+            if timer:
+                timer.cancel()
+            for resource in (response, conn):
+                if resource:
+                    try:
+                        resource.close()
+                    except OSError:
+                        pass
+        finally:
+            SLOTS.release()
 
 
 class Text(HTMLParser):
@@ -258,7 +273,7 @@ def read(data):
     if search:
         try:
             items = json.loads(body)["query"]["search"]
-        except (ValueError, TypeError, KeyError):
+        except (ValueError, TypeError, KeyError, RecursionError):
             refused()
         if not isinstance(items, list):
             refused()

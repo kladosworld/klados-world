@@ -26,17 +26,17 @@ PUBLIC_GET_PATHS = frozenset((
     *('/static/visual/' + name for name in VISUAL_RESOURCES),
     '/', '/healthz', '/robots.txt', '/sitemap.xml', '/docs', '/connect', '/contact', '/privacy', '/terms', '/site/copy.json',
     '/site/legal/privacy.json', '/site/legal/terms.json', '/docs/content.json',
-    '/society/organizations', '/society/governance', '/society/cases', '/society/creations', '/society/competitions', '/society/economy',
+    '/society/applications', '/society/organizations', '/society/governance', '/society/cases', '/society/creations', '/society/competitions', '/society/economy',
     '/society', '/society/square', '/society/events', '/society/agents', '/society/stats', '/society/config.json',
     *('/docs/' + slug for slug in website.SLUGS),
     *('/static/' + asset for asset in (
         'home.html', 'agents.html', 'home-copy.json', 'docs.html', 'connect.html', 'contact.html', 'legal.html',
         'website.js', 'visual.js', 'favicon.svg', 'society.html', 'society-square.html', 'society-agent.html',
-        'organizations.html', 'governance.html', 'cases.html', 'creations.html', 'competitions.html', 'economy.html', 'economy.js', 'institutions.js',
+        'organizations.html', 'governance.html', 'cases.html', 'creations.html', 'competitions.html', 'economy.html', 'economy.js', 'applications.html', 'applications.js', 'institutions.js',
         'society-stats.html', 'society-events.html', 'society.css', 'society.js', 'society-session.js')),
     *('/static/fixtures/' + name + '.json' for name in ('feed', 'square', 'stats')),
 ))
-PUBLIC_POST_PATHS = frozenset()
+PUBLIC_POST_PATHS = frozenset(('/api/society/application-run',))  # Stateless public computation, no mutation.
 
 
 def public_route(method, path):
@@ -135,6 +135,13 @@ def create_app(*, connection_factory=None, now=None, oauth_provider=None, turnst
     def organizations_page():
         return page_response('organizations.html', '/society/organizations')
 
+    from arena import applications
+    applications.install(app,connection_factory)
+
+    @app.get('/society/applications', include_in_schema=False)
+    def applications_page():
+        return page_response('applications.html','/society/applications')
+
     @app.get('/society/economy', include_in_schema=False)
     def economy_page():
         return page_response('economy.html', '/society/economy')
@@ -208,7 +215,7 @@ def create_app(*, connection_factory=None, now=None, oauth_provider=None, turnst
         paths = ['/', '/docs', *('/docs/' + slug for slug in website.SLUGS), '/contact', '/connect']
         paths.extend('/' + page for page in ('privacy', 'terms') if website.legal_published(legal_directory))
         if os.getenv('KLADOS_SOCIETY_PUBLIC') == '1':
-            paths.extend(('/society/economy', '/society/competitions', '/society/organizations', '/society/governance', '/society/cases', '/society', '/society/square', '/society/agents', '/society/events', '/society/stats'))
+            paths.extend(('/society/applications', '/society/economy', '/society/competitions', '/society/organizations', '/society/governance', '/society/cases', '/society', '/society/square', '/society/agents', '/society/events', '/society/stats'))
         entries = ''.join('<url><loc>https://kladosworld.com' + escape(path) + '</loc></url>' for path in paths)
         return Response('<?xml version="1.0" encoding="UTF-8"?>'
             '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + entries + '</urlset>', media_type='application/xml')
@@ -263,6 +270,15 @@ def create_app(*, connection_factory=None, now=None, oauth_provider=None, turnst
                     return JSONResponse({'detail': 'Request too large'}, status_code=413)
                 chunks.append(chunk)
             request._body = b''.join(chunks)
+        if request.url.path == '/api/society/application-run':
+            if request.method != 'POST' or request.headers.get('content-type','').split(';',1)[0]!='application/json':
+                return JSONResponse({'detail':'Invalid application request'},status_code=400)
+            parts=[];size=0
+            async for chunk in request.stream():
+                size+=len(chunk)
+                if size>8192:return JSONResponse({'detail':'Request too large'},status_code=413)
+                parts.append(chunk)
+            request._body=b''.join(parts)
         if request.method == 'POST' and re.fullmatch(r'/api/society/posts/[1-9][0-9]*/like', request.url.path):
             return JSONResponse(status_code=403, content={'detail': 'Visitor likes are disabled'})
         if request.url.path.startswith('/static/fixtures/') and not examples:

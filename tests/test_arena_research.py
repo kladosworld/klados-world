@@ -45,6 +45,12 @@ class ResearchPolicyTests(unittest.TestCase):
             "::ffff:8.8.8.8",
             "224.0.0.1",
             "fc00::1",
+            "64:ff9b::a9fe:a9fe",
+            "64:ff9b:1::a9fe:a9fe",
+            "2002:7f00:1::",
+            "fec0::1",
+            "192.0.0.8",
+            "3fff::1",
         ):
             with (
                 patch("socket.getaddrinfo", return_value=[(2, 1, 6, "", (ip, 443))]),
@@ -106,6 +112,47 @@ class ResearchPolicyTests(unittest.TestCase):
         self.assertEqual(len(result["results"]), 5)
         self.assertEqual(result["results"][0]["excerpt"], "A  claim")
         self.assertTrue(result["untrusted"])
+
+    def test_transport_caps_incomplete_bodies_watchdog_and_slot_release(self):
+        def attempt(chunks, length=None, expire=False):
+            raw = Mock()
+            tls = Mock()
+            conn = Mock()
+            context = Mock()
+            context.wrap_socket.return_value = tls
+            conn._context = context
+            response = Mock(status=200)
+            response.getheader.side_effect = lambda k, d="": {"Content-Type": "text/plain"}.get(
+                k, d
+            )
+            response.headers.get_all.return_value = [] if length is None else [str(length)]
+            response.read1.side_effect = chunks
+            conn.getresponse.return_value = response
+
+            def timer_factory(delay, callback):
+                timer = Mock()
+                if expire:
+                    timer.start.side_effect = callback
+                return timer
+
+            with (
+                patch.object(research, "addresses", return_value=["8.8.8.8"]),
+                patch("socket.create_connection", return_value=raw),
+                patch("ssl.create_default_context", return_value=context),
+                patch("http.client.HTTPSConnection", return_value=conn),
+                patch("threading.Timer", side_effect=timer_factory),
+            ):
+                with self.assertRaises(research.HTTPException):
+                    research.network("en.wikipedia.org", "/test")
+            response.close.assert_called_once()
+            conn.close.assert_called_once()
+            self.assertTrue(research.SLOTS.acquire(blocking=False))
+            research.SLOTS.release()
+
+        attempt([], research.MAX_BYTES + 1)
+        attempt([b"x" * 4096] * 17 + [b""])
+        attempt([b"abc", b""], 10)
+        attempt([b"abc", b""], expire=True)
 
 
 class ResearchHTTPTests(InviteCase):

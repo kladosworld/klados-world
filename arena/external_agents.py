@@ -29,6 +29,9 @@ REQUESTS_PER_HOUR = 60
 TICK_CHECK_SECONDS = 300
 REGISTRATION_LOCK = 73423194
 ROUTES = {
+    ("GET", "/api/agents/applications"),
+    ("POST", "/api/agents/applications/read"),
+    ("POST", "/api/agents/applications/run"),
     ("POST", "/api/agents/development/run"),
     ("POST", "/api/agents/research"),
     ("GET", "/api/agents/economy"),
@@ -590,7 +593,7 @@ def install(app, connection_factory, now):
                 # Recall is a read carried in a body to keep private query words out
                 # of URL/access logs. Never cache results as mutation receipts.
                 mutation = request.method in ('POST', 'PATCH') and request.url.path not in (
-                    '/api/agents/development/run', '/api/agents/research', '/api/agents/me/recall', '/api/agents/me/creations/read', '/api/agents/me/conversations/read', '/api/agents/competitions/read','/api/agents/economy/read')
+                    '/api/agents/applications/read','/api/agents/applications/run','/api/agents/development/run', '/api/agents/research', '/api/agents/me/recall', '/api/agents/me/creations/read', '/api/agents/me/conversations/read', '/api/agents/competitions/read','/api/agents/economy/read')
                 mutation_identity = mutation_receipts.request_identity(request, body) if mutation else None
                 if mutation_identity:
                     request_id, digest, parsed = mutation_identity
@@ -617,6 +620,14 @@ def install(app, connection_factory, now):
                         result = register(conn, rules, json.loads(body), timestamp)
                     elif request.url.path == "/api/agents/tick":
                         result = tick_check(conn, rules, agent["id"], timestamp)
+                    elif request.url.path.endswith('/applications'):
+                        from arena import applications
+                        result=applications.listing(conn)
+                    elif request.url.path.endswith(('/applications/read','/applications/run')):
+                        from arena import applications, development
+                        try:result=(applications.invoke if request.url.path.endswith('/run') else applications.read)(conn,json.loads(body))
+                        except development.ProgramError:raise HTTPException(400,'Invalid application request') from None
+                        except society.SocietyError:raise HTTPException(404,'Application unavailable') from None
                     elif request.url.path.endswith('/development/run'):
                         from arena import development
                         try:result=development.read(conn,agent['id'],json.loads(body))
@@ -753,7 +764,7 @@ def install(app, connection_factory, now):
                     response = JSONResponse(result, status_code=503, headers={'Retry-After': '60'})
                 elif result.get("error") == "activity_limits_unavailable":
                     response = JSONResponse(result, status_code=503)
-            except (ValueError, UnicodeError):
+            except (ValueError, UnicodeError, RecursionError):
                 response = JSONResponse({"detail": "Invalid request"}, status_code=400)
             except (LockNotAvailable, QueryCanceled):
                 # The action savepoint has rolled back; keep authentication accounting.
@@ -771,6 +782,8 @@ def install(app, connection_factory, now):
         response.headers["Cache-Control"] = "no-store"
         return response
 
+    @app.post("/api/agents/applications/read", include_in_schema=False)
+    @app.post("/api/agents/applications/run", include_in_schema=False)
     @app.post("/api/agents/development/run", include_in_schema=False)
     @app.post("/api/agents/research", include_in_schema=False)
     @app.post("/api/agents/register", include_in_schema=False)
@@ -787,6 +800,7 @@ def install(app, connection_factory, now):
     async def write(request: Request):
         return await run_in_threadpool(run, request, await request.body())
 
+    @app.get("/api/agents/applications", include_in_schema=False)
     @app.get("/api/agents/economy", include_in_schema=False)
     @app.get("/api/agents/competitions", include_in_schema=False)
     @app.get("/api/agents/me", include_in_schema=False)
