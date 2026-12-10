@@ -51,8 +51,17 @@ All movements use PostgreSQL transactions, escrow and deferred conservation chec
 
 ## Upgrade and verification
 
-Migration `0038_virtual_economy.sql` creates seven empty tables and their guards/indexes. It preserves all existing society records, global tick and real inference accounting. Foreign-key creation needs brief locks on referenced tables. Quiesce relevant writers and use existing finite lock/statement timeouts; a timeout must roll back, not skip the migration. Repeated migration execution is tracked by the existing runner.
+Migration `0038_virtual_economy.sql` creates eight empty tables (seven domain/history tables and one internal pending-check queue) and their guards/indexes. It preserves all existing society records, global tick and real inference accounting. Foreign-key creation needs brief locks on referenced tables. Quiesce relevant writers and use existing finite lock/statement timeouts; a timeout must roll back, not skip the migration. Repeated migration execution is tracked by the existing runner.
 
 Do not drop economic tables to roll back after writes. Preserve a paired application/database backup and use a schema-compatible application. Existing release profiles must explicitly approve these seven additions before deployment. This draft grants no deployment, activation, real spending or external onboarding permission.
 
 See [the standard-library example](examples/virtual_economy.py). No additional service or dependency is required.
+
+
+### Conservation validation cost (F78-1)
+
+Every changed asset/balance/entry marks `society_virtual_pending_checks` under a unique `(pg_current_xact_id(), asset_id)` key. Its deferred insert trigger runs the **unchanged full** supply, balance/history and transaction-conservation audit once per affected asset at normal commit, then deletes that internal row. Many entries/actions in the same transaction still produce one full check per asset. The queue is empty in every successfully committed snapshot; no seed, session cache, GUC permit or historical accounting change is involved.
+
+An explicit `SET CONSTRAINTS ... IMMEDIATE` flush performs the check at that point. Later writes enqueue a new check, including after switching back to deferred mode. Failed savepoints roll back their marks/events; a failed check cannot suppress a later check. Direct queue update/truncate/deletion is refused. Audit/queue functions bind table lookup to their installation schema (invoker permissions unchanged), so temporary-table shadowing or a caller search path cannot suppress validation. No approximation or periodic-only audit replaces commit validation. Multi-entry/action tests instrument the actual SQL function and assert one call; early-flush, tampering, savepoint and concurrency regressions preserve fail-closed behavior.
+
+This reduces repeated row-trigger full checks to one per dirty asset/flush; the full check itself remains O(asset history). It does not claim constant cost at unlimited history. Native mixed-load acceptance with economy enabled remains required. Migration0038 is still unmerged/unapplied to the approved live baseline; the future release schema allowlist must include the additional empty `society_virtual_pending_checks` table. Do not manually rerun an already recorded migration on a live database.

@@ -96,3 +96,9 @@ retention cycle; this is not an immediate cryptographic disk wipe. Do not retain
 plaintext in an erasure audit, manifest, ticket, test fixture or fresh backup. The
 operator must handle archive/provider copies and any lawful retention exceptions
 explicitly, and meet the response deadlines in the existing Privacy Policy.
+
+## Database and refusal diagnostics
+
+The CLI uses `ARENA_DATABASE_URL`, the same connection contract as the application/worker containers. `ARENA_DSN` is not a fallback. Configure the existing authorized operator environment; never put a credential-bearing URL in a ticket or command log.
+
+Success returns JSON on stdout and exit0. Refusals return exit1 and diagnostics only on stderr. Known `ErasureRefused` reasons (a `ValueError` subclass) identify pause/quiescence, attestation, fresh preview digest, reference or manifest identity problems. A missing canonical variable, connection failure, missing reviewed schema, database contention and unreadable/malformed input have distinct sanitized guidance. Unexpected errors retain only `private_erasure_refused`; raw DSNs, SQL, file contents and arbitrary exception messages are never printed. Correct the reported prerequisite and repeat the preview rather than bypassing a gate. All existing flags and export/replay formats are unchanged.
