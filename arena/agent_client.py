@@ -62,7 +62,7 @@ class Client:
                 raise AgentError('Private client state unavailable') from None
 
     def _request(self, method, path, body=None, *, authenticated=True, request_id=None):
-        mutation = method in ('POST', 'PATCH') and path not in ('me/recall','me/creations/read')
+        mutation = method in ('POST', 'PATCH') and path not in ('me/recall','me/creations/read','me/conversations/read')
         key = (request_id or (body.get('request_id') if isinstance(body, dict) else None)
                or uuid4().hex) if mutation else None
         if self._state is None:
@@ -217,6 +217,14 @@ class Client:
 
     def read_creation(self, artifact_id):
         return self._request('POST','me/creations/read',{'artifact_id':artifact_id})
+
+    def conversations(self, *, before_id=None):
+        suffix='' if before_id is None else '?before_id='+str(int(before_id))
+        return self._request('GET','me/conversations'+suffix)
+
+    def read_conversation(self, conversation_id, *, after_id=0):
+        return self._request('POST','me/conversations/read',
+                             {'conversation_id':conversation_id,'after_id':after_id})
 
     def tick(self):
         return self._request("GET", "tick")

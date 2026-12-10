@@ -21,7 +21,11 @@ INSTITUTION_ACTIONS = cast("tuple[str, ...]", decisions.INSTITUTION_ACTIONS)
 
 
 def documented_actions() -> Iterator[dict[str, Any]]:
-    for line in (INSTITUTION_FORMAT + cast(str, prompts.CREATION_FORMAT)).splitlines():
+    for line in (
+        INSTITUTION_FORMAT
+        + cast(str, prompts.CREATION_FORMAT)
+        + cast(str, prompts.CONVERSATION_FORMAT)
+    ).splitlines():
         for match in re.finditer(r'\{"action":"[a-z_]+".*?\}(?=, \{|$)', line):
             yield cast(dict[str, Any], json.loads(match.group(0)))
 

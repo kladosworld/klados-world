@@ -78,6 +78,8 @@ def turn(conn, context, agent_id, tick, now):
     context['capabilities'] = {'actions': list(offered['actions']), 'reads': offered['reads']}
     from arena import creations
     context['creations'] = creations.context(conn,agent_id,tick)
+    from arena import conversations
+    context['private_conversations'] = conversations.context(conn,agent_id)
     return context
 
 

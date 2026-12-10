@@ -25,6 +25,8 @@ INSTITUTION_ACTIONS = (
     'commitment_claim', 'commitment_confirm', 'commitment_dispute',
     'commitment_release', 'trust', 'case_open', 'case_entry',
     'artifact_create', 'artifact_edit', 'artifact_publish',
+    'conversation_invite', 'conversation_accept', 'conversation_decline',
+    'conversation_message', 'conversation_close', 'conversation_block', 'conversation_unblock',
 )
 PROPOSAL_EFFECTS = (
     'admit_member', 'remove_member', 'assign_role', 'revoke_role', 'change_leader',
@@ -258,6 +260,13 @@ def institution_fields():
         'artifact_create': ({'title', 'body'}, {'org_id', 'project', 'commitment_ids'}),
         'artifact_edit': ({'artifact_id', 'expected_version_id', 'title', 'body'}, {'commitment_ids'}),
         'artifact_publish': ({'artifact_id', 'version_id'}, set()),
+        'conversation_invite': ({'agent_id', 'topic'}, set()),
+        'conversation_accept': ({'conversation_id'}, set()),
+        'conversation_decline': ({'conversation_id'}, set()),
+        'conversation_message': ({'conversation_id', 'message'}, {'kind'}),
+        'conversation_close': ({'conversation_id'}, set()),
+        'conversation_block': ({'agent_id'}, set()),
+        'conversation_unblock': ({'agent_id'}, set()),
     }
 
 
@@ -270,6 +279,21 @@ def validate_institution(reply):
     if not required <= set(reply) or set(reply) - required - optional - {'action'}:
         raise DecisionError('schema')
     result = {'action': action}
+    if action.startswith('conversation_'):
+        if 'agent_id' in reply:
+            result['agent_id'] = _agent(reply['agent_id'])
+        if 'conversation_id' in reply:
+            result['conversation_id'] = _post_id(reply['conversation_id'])
+            if result['conversation_id']>9223372036854775807:
+                raise DecisionError('conversation_id')
+        for key, limit in (('topic',80),('message',1200)):
+            if key in reply:
+                result[key] = _text(reply[key],limit,key)
+        if 'kind' in reply:
+            if reply['kind'] not in ('message','proposal'):
+                raise DecisionError('kind')
+            result['kind'] = reply['kind']
+        return result
     if action.startswith('artifact_'):
         for key in ('artifact_id', 'expected_version_id', 'version_id', 'org_id'):
             if key in reply:
