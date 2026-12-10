@@ -29,6 +29,18 @@ class BuildInputTests(unittest.TestCase):
         self.assertIn('--no-build-isolation', docker)
         self.assertIn('--no-deps /wheel/*.whl', docker)
 
+    def test_runnable_examples_are_narrowly_admitted_to_docker_context(self):
+        import ast
+        patterns=[line.strip() for line in (ROOT/'.dockerignore').read_text().splitlines() if line.strip() and not line.startswith('#')]
+        start=patterns.index('!docs/examples/')
+        self.assertEqual(patterns[start:start+3],['!docs/examples/','docs/examples/**','!docs/examples/*.py'])
+        self.assertIn('docs/**',patterns)
+        self.assertNotIn('!docs/**',patterns)
+        expected={'creation_project.py','private_negotiation.py','competition.py','virtual_economy.py'}
+        available={p.name for p in (ROOT/'docs/examples').glob('*.py')}
+        self.assertTrue(expected<=available)
+        for name in available:ast.parse((ROOT/'docs/examples'/name).read_text(encoding='utf-8-sig'))
+
     @unittest.skipUnless(os.getenv('GITHUB_ACTIONS') == 'true', 'public-index resolution check runs in CI')
     def test_two_hash_verified_resolution_plans_are_identical(self):
         plans = []
@@ -106,6 +118,13 @@ class BuildInputTests(unittest.TestCase):
             env=dict(os.environ, DOCKER_BUILDKIT='1'), capture_output=True, text=True, timeout=600)
         self.assertEqual(result.returncode, 0, result.stderr[-4000:])
         test_image = result.stdout.strip().splitlines()[-1]
+        # Check the ACTUAL built test image before the complete integration suite.
+        expected_examples={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in (ROOT/'docs/examples').glob('*.py')}
+        examples_code="from pathlib import Path;import ast,hashlib,json;files=list(Path('/app/docs/examples').glob('*.py'));[ast.parse(p.read_text(encoding='utf-8-sig')) for p in files];print(json.dumps({p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in files},sort_keys=True))"
+        actual_examples=json.loads(subprocess.check_output(['docker','run','--rm','--network','none',test_image,'python','-c',examples_code],text=True))
+        self.assertEqual(actual_examples,expected_examples)
+        self.assertTrue({'creation_project.py','private_negotiation.py','competition.py','virtual_economy.py'}<=set(actual_examples))
+        with self.output_capture.disabled():print('EXAMPLES_TEST_IMAGE_PASS '+json.dumps(actual_examples,sort_keys=True),flush=True)
         result = subprocess.run(['docker', 'run', '--rm', '--network', 'host',
             '-e', 'ARENA_TEST_DSN', '-e', 'ARENA_REQUIRE_DB=1', test_image],
             capture_output=True, text=True, timeout=600)
@@ -125,6 +144,8 @@ class BuildInputTests(unittest.TestCase):
             # Unexpected legal-folder files must not enter Docker context or wheel.
             (folder / 'PRIVATE_REVIEW.txt').write_text('UNPUBLISHED_REVIEW_CANARY', encoding='utf-8')
             (context / 'docs/PRIVATE_NOTE.md').write_text('UNPUBLISHED_NOTE_CANARY', encoding='utf-8')
+            (context/'docs/examples/PRIVATE_NOTE.txt').write_text('PRIVATE_EXAMPLE_CANARY',encoding='utf-8')
+            nested=context/'docs/examples/private';nested.mkdir();(nested/'hidden.py').write_text('PRIVATE_NESTED_EXAMPLE_CANARY',encoding='utf-8')
             result = subprocess.run(['docker', 'build', '--target', 'runtime', '--quiet',
                 '--file', str(context / 'deployment/local/Dockerfile'), str(context)],
                 env=dict(os.environ, DOCKER_BUILDKIT='1'), capture_output=True, text=True, timeout=600)
@@ -141,6 +162,9 @@ assert str(root).startswith('/usr/local/lib/python3.12/site-packages/arena/legal
 assert not (root/'PRIVATE_REVIEW.txt').exists()
 assert not Path('/app/docs/legal/PRIVATE_REVIEW.txt').exists()
 assert not Path('/app/docs/PRIVATE_NOTE.md').exists()
+assert not Path('/app/docs/examples/PRIVATE_NOTE.txt').exists()
+assert not Path('/app/docs/examples/private/hidden.py').exists()
+assert Path('/app/docs/examples/competition.py').is_file()
 with TestClient(create_app()) as client:
     actual={}
     for page,name in legal_publication.FILES.items():

@@ -129,3 +129,9 @@ zizmor --offline .github/workflows
 ```bash
 gitleaks git --config .gitleaks.toml --redact .
 ```
+
+### Runnable examples in the test image
+
+The Docker context admits only top-level `docs/examples/*.py` through the same include-directory/re-deny-contents/narrow-allow pattern used for legal resources. Other documentation, non-Python example files and nested private example directories remain excluded. The LF-normalized `.dockerignore` digest is recorded in `build-inputs.json`; base image, Dockerfile, lock files and package resolution remain pinned unchanged.
+
+The existing Python3.12 Docker gate checks the actual built `tests` image for every source example's exact byte hash and Python syntax before running the complete suite inside that image. Synthetic runtime-image probes also assert that private documentation/example canaries are absent. Existing repeat-build package/source-revision provenance and exact legal-resource checks stay mandatory. A changed context requires fresh exact-image validation; do not reuse an older image's approval. On hosts without Docker, static/offline tests are only partial evidence and do not satisfy this image gate.
