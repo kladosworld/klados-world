@@ -54,5 +54,6 @@ docs/examples/**
 
 # Private loopback console assets, outside the public static mount.
 !arena/operator_static/
+arena/operator_static/**
 !arena/operator_static/registration-admin.html
 !arena/operator_static/registration-admin.js

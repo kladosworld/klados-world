@@ -15,7 +15,7 @@
     "requirements-build.in": "ed0b4e11d5643fe4d17eddc2a1500686c9fb6b4b1847680ac9a03ba92567856f",
     "pyproject.toml": "f90c3684d4b142d5d462fb692fa39c2f6c81508d75a36cb896e75d99be638921",
     "deployment/local/Dockerfile": "3ac086954fd18f9508f6073bdcba4da89d88c65693a78d22fb377df6a376ebf1",
-    ".dockerignore": "f4790398a0473d24f25f64c26a06063dbc209578330f6ef9b6eb1d4a530ec3b1",
+    ".dockerignore": "a79362af0f2e0b07f594e1704e1beaa65a8e590bad47db7558239d090c60d2e5",
     "hatch_build.py": "754d70d6f974d3f707fd00807c1cd98c2e8b820ecbe405176d09e3a3d15a896c"
   },
   "hash_encoding": "UTF-8 text normalized to LF"

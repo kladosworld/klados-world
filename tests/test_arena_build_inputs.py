@@ -36,6 +36,9 @@ class BuildInputTests(unittest.TestCase):
         self.assertEqual(patterns[start:start+3],['!docs/examples/','docs/examples/**','!docs/examples/*.py'])
         self.assertIn('docs/**',patterns)
         self.assertNotIn('!docs/**',patterns)
+        start=patterns.index('!arena/operator_static/')
+        self.assertEqual(patterns[start:start+4],['!arena/operator_static/','arena/operator_static/**',
+            '!arena/operator_static/registration-admin.html','!arena/operator_static/registration-admin.js'])
         expected={'creation_project.py','private_negotiation.py','competition.py','virtual_economy.py',
                   'research.py','development.py','applications.py'}
         available={p.name for p in (ROOT/'docs/examples').glob('*.py')}

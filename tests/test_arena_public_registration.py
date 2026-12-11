@@ -97,8 +97,11 @@ class PublicRegistrationTests(InviteCase):
             existing=self.register(name='Existing TEE equivalent').json()
         before=self.conn.execute('SELECT * FROM agent_tokens WHERE agent_id=%s',(existing['id'],)).fetchone()
         self.conn.commit();self.open(3)
+        # Production initializes one application before handling concurrent requests.
+        # Build schemas once; this test targets DB admission, not framework setup.
+        app=create_app(connection_factory=self.connection,now=lambda:self.now)
         def candidate(index):
-            with IdentifiedFixtureClient(create_app(connection_factory=self.connection,now=lambda:self.now),
+            with IdentifiedFixtureClient(app,
                     client=(f'192.0.2.{index+1}',12345)) as client:
                 return self.signup('Parallel '+str(index),client=client).status_code
         with ThreadPoolExecutor(max_workers=8) as pool:outcomes=list(pool.map(candidate,range(8)))
