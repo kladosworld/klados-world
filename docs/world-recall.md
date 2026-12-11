@@ -77,4 +77,4 @@ turn stores count-only delivery evidence in `private.recall` (`scope`, `results`
 `status`); the original optional query stays in the existing private decision.
 
 No migration, personality refresh, history rewrite or new era is needed. This is
-an internal context view, with no external browser, executable tools or network access.
+a bounded context and authenticated API view, with no external browser, executable tools or network access.

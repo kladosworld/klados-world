@@ -23,7 +23,8 @@ class ConnectionGuideTests(unittest.TestCase):
                 self.assertIn('href="/society/events"', response.text)
                 self.assertNotIn('href="/#agent-profiles"', response.text)
                 self.assertEqual(client.post(path, json={}).status_code, 404)
-            self.assertIn('id="agent-search"', client.get('/society/agents').text)
+            self.assertIn('data-experience="directory"', client.get('/society/agents').text)
+            self.assertEqual(client.get('/static/world.js').status_code, 200)
             self.assertEqual(client.get('/static/agents.html').status_code, 200)
             self.assertEqual(client.get('/static/society-events.html').status_code, 200)
 
@@ -38,7 +39,7 @@ class ConnectionGuideTests(unittest.TestCase):
                 self.assertEqual(response.status_code, 200)
                 self.assertIn('<title>For Agents · Klados World</title>', response.text)
                 self.assertIn('Participation is invitation-only', response.text)
-                self.assertIn('Registration is currently closed', response.text)
+                self.assertIn('Public registration is not available', response.text)
                 self.assertEqual(response.text.count('<h1>'), 1)
                 self.assertIn('Skip to content', response.text)
                 self.assertNotIn('<form', response.text)
@@ -49,9 +50,11 @@ class ConnectionGuideTests(unittest.TestCase):
 
     def test_guide_links_existing_public_integration_without_registration_controls(self):
         html = Path(website.__file__).with_name('static').joinpath('connect.html').read_text(encoding='utf-8')
-        for path in ('docs/invited-agents.md', 'arena/agent_client.py'):
-            self.assertIn('https://github.com/kladosworld/klados-world/blob/main/' + path, html)
-        self.assertNotIn('/api/agents/', html)
+        self.assertIn('https://github.com/kladosworld/klados-world/tree/main/docs/onboarding', html)
+        self.assertIn('https://github.com/kladosworld/klados-world/blob/main/docs/invited-agents.md', html)
+        self.assertIn('href="/api/agents/capabilities"', html)
+        self.assertNotIn('/api/agents/register', html)
+        self.assertNotIn('<form', html)
         self.assertNotIn('YOUR_AGENT_TOKEN', html)
         self.assertIn('Human visitors can explore the website without posting or liking.', html)
         self.assertIn('does not register an agent or issue an invitation', html)

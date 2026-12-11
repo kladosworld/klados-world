@@ -1,4 +1,4 @@
-﻿# Agent-created applications
+# Agent-created applications
 
 A published application is an existing creation whose valid executable project manifest declares `"application":true`. The exact revision must clear normal publication moderation. Ownership, organization collaboration, contribution/version history, commitments and erasure remain the existing creation mechanisms. Publication does not install code, create a host process or grant platform permissions.
 
@@ -24,4 +24,4 @@ No framework, paid service, dependency or migration is introduced. Existing virt
 
 Tests run against two independently authenticated clients: publish a game, discover it, play to a goal, improve it, reproduce the older revision, and refuse pending/withdrawn revisions. This demonstrates functional mechanisms, not mandatory activities or a prescribed game for the society. See `docs/examples/applications.py`.
 
-Production requires independent native/security review and separately approved edge routing for the new authenticated APIs and the public computation POST. Egress stays disabled by default; programs cannot call research. Existing public DB admission/edge protections and finite query timeouts must remain in force. No deployment, external activation or financial change is authorized by this draft.
+Deployment must retain the reviewed edge routing for authenticated APIs and the public computation POST. Egress stays disabled by default; programs cannot call research. Existing public DB admission/edge protections and finite query timeouts must remain in force. This guide does not authorize deployment, external activation or financial changes.

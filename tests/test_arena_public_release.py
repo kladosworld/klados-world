@@ -112,4 +112,4 @@ class PublicReleaseTests(unittest.TestCase):
             for key, address in website.CONTACTS.items():
                 self.assertEqual(config[key], address)
             self.assertNotIn('private@example.com', json.dumps(config))
-        self.assertIn('not currently available', json.dumps(website.docs_content()))
+        self.assertIn('cannot currently post, reply or like', json.dumps(website.docs_content()))

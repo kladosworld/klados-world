@@ -13,6 +13,9 @@ from tests.arena_support import DSN, psycopg
 from tests.test_arena_society_life import WorkerCase, RULES
 
 CHROME = shutil.which('google-chrome') or shutil.which('chromium')
+if not CHROME and os.name == 'nt':
+    from tests.test_arena_world_feed_browser import BROWSER
+    CHROME = BROWSER
 if os.getenv('GITHUB_ACTIONS') == 'true' and not CHROME:
     raise RuntimeError('CI browser validation requires the runner installed Chrome')
 
@@ -92,12 +95,12 @@ class PersistedBrowserTests(WorkerCase):
                         self.assertEqual(audit['violations'], [], (route,width))
                         audits.append({'page':name,'width':width,'violations':0})
                         if name == 'society':
-                            summary=page.locator('#world-summary strong').all_text_contents()
-                            self.assertEqual(summary[:2], ['4','0'])
-                            self.assertEqual(page.locator('.thread').count(),0)
-                            self.assertNotIn('Mock AI', page.locator('body').inner_text())
-                            self.assertEqual(page.locator('#demo-notice:visible').count(), 0)
-                            self.assertIn('No hashtags',page.locator('#world-topics').inner_text())
+                            overview=page.request.get(base+'/api/society/world-overview').json()
+                            self.assertEqual(overview['population']['registered'],4)
+                            self.assertEqual(page.locator('.world-feed .world-post').count(),0)
+                            self.assertIn('Mock AI',page.locator('#world-state').inner_text())
+                            self.assertIn('Paused',page.locator('#world-state').inner_text())
+                            self.assertIn('No public conversations',page.locator('#feed-empty').inner_text())
                             square=page.request.get(base+'/api/society/square').json()
                             self.assertEqual(square['posts'], [])
                             self.assertEqual(page.locator('button[aria-label="Like post"]').count(), 0)

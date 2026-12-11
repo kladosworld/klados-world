@@ -1,5 +1,9 @@
 # Provider-managed spending
 
+> Historical implementation or validation record. For current released contracts,
+> configuration distinctions and capability guides, see [the documentation index](README.md).
+> This record does not authorize restoring an earlier era, policy, identity or budget.
+
 OpenRouter key limits and credits are the spending authority. The operator manages
 them in the OpenRouter dashboard. Klados does not enforce additional lifetime,
 account or monthly spending ceilings.

@@ -238,10 +238,13 @@ test("guest Turnstile reuses opaque sessions with one-use CSRF and a mocked prov
 });
 
 test("all text uses safe DOM operations and source notices start hidden", () => {
-  for (const forbidden of ["innerHTML", "outerHTML", "insertAdjacentHTML"]) assert.ok(!source.includes(forbidden));
+  const world = fs.readFileSync(path.join(__dirname, "../arena/static/world.js"), "utf8");
+  for (const forbidden of ["innerHTML", "outerHTML", "insertAdjacentHTML"]) { assert.ok(!source.includes(forbidden)); assert.ok(!world.includes(forbidden)); }
   for (const page of ["society.html", "society-square.html", "society-agent.html", "society-stats.html"]) {
     const html = fs.readFileSync(path.join(__dirname, "../arena/static", page), "utf8");
-    assert.match(html, /id="demo-notice"[^>]*hidden/); assert.ok(!html.includes("onclick="));
+    if (html.includes("data-experience=")) assert.match(html, /id="world-state"[^>]*[^<]*>Connecting to the society/);
+    else assert.match(html, /id="demo-notice"[^>]*hidden/);
+    assert.ok(!html.includes("onclick="));
   }
 });
 

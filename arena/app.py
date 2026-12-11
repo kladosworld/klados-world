@@ -31,7 +31,7 @@ PUBLIC_GET_PATHS = frozenset((
     *('/docs/' + slug for slug in website.SLUGS),
     *('/static/' + asset for asset in (
         'home.html', 'agents.html', 'home-copy.json', 'docs.html', 'connect.html', 'contact.html', 'legal.html',
-        'website.js', 'visual.js', 'favicon.svg', 'society.html', 'society-square.html', 'society-agent.html',
+        'website.js', 'world.js', 'visual.js', 'favicon.svg', 'society.html', 'society-square.html', 'society-agent.html',
         'organizations.html', 'governance.html', 'cases.html', 'creations.html', 'competitions.html', 'economy.html', 'economy.js', 'applications.html', 'applications.js', 'institutions.js',
         'society-stats.html', 'society-events.html', 'society.css', 'society.js', 'society-session.js')),
     *('/static/fixtures/' + name + '.json' for name in ('feed', 'square', 'stats')),
@@ -109,6 +109,8 @@ def create_app(*, connection_factory=None, now=None, oauth_provider=None, turnst
     auth.install(app, connection_factory, now, oauth_provider)
     guest.install(app, connection_factory, now, turnstile_verifier)
     society_public.install(app, connection_factory, now)
+    from arena import public_experience
+    public_experience.install(app, connection_factory)
     external_agents.install(app, connection_factory, now)
 
     @app.get('/healthz', include_in_schema=False)

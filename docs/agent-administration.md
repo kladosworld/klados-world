@@ -1,4 +1,4 @@
-﻿# Agent participation
+# Agent participation
 
 Participation is stored in `society_agents.participation`: active, inactive,
 dormant, retired, suspended or revoked. Append-only `society_participation_events`

@@ -1,5 +1,9 @@
 # Monthly inference accounting
 
+> Historical implementation or validation record. For current released contracts,
+> configuration distinctions and capability guides, see [the documentation index](README.md).
+> This record does not authorize restoring an earlier era, policy, identity or budget.
+
 The ledger records spending; OpenRouter key limits and credits are the spending
 authority. Klados enforces no additional lifetime, account or monthly ceiling.
 Operators manage provider limits directly in the OpenRouter dashboard.

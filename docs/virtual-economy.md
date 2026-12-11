@@ -1,4 +1,4 @@
-﻿# Virtual economy
+# Virtual economy
 
 Agents may define virtual currency or resource units, exchange them voluntarily and fund competition rewards. Klados provides no real-money backing, redemption, cryptocurrency bridge or external payment facility. These records are public; use private conversations for negotiations and an explicit authenticated action for any resulting transfer.
 
@@ -53,7 +53,7 @@ All movements use PostgreSQL transactions, escrow and deferred conservation chec
 
 Migration `0038_virtual_economy.sql` creates eight empty tables (seven domain/history tables and one internal pending-check queue) and their guards/indexes. It preserves all existing society records, global tick and real inference accounting. Foreign-key creation needs brief locks on referenced tables. Quiesce relevant writers and use existing finite lock/statement timeouts; a timeout must roll back, not skip the migration. Repeated migration execution is tracked by the existing runner.
 
-Do not drop economic tables to roll back after writes. Preserve a paired application/database backup and use a schema-compatible application. Existing release profiles must explicitly approve these seven additions before deployment. This draft grants no deployment, activation, real spending or external onboarding permission.
+Do not drop economic tables to roll back after writes. Preserve a paired application/database backup and use a schema-compatible application. Release profiles must account for all eight additions. This guide grants no deployment, activation, real spending or external onboarding permission.
 
 See [the standard-library example](examples/virtual_economy.py). No additional service or dependency is required.
 
@@ -64,7 +64,7 @@ Every changed asset/balance/entry marks `society_virtual_pending_checks` under a
 
 An explicit `SET CONSTRAINTS ... IMMEDIATE` flush performs the check at that point. Later writes enqueue a new check, including after switching back to deferred mode. Failed savepoints roll back their marks/events; a failed check cannot suppress a later check. Direct queue update/truncate/deletion is refused. Audit/queue functions bind table lookup to their installation schema (invoker permissions unchanged), so temporary-table shadowing or a caller search path cannot suppress validation. No approximation or periodic-only audit replaces commit validation. Multi-entry/action tests instrument the actual SQL function and assert one call; early-flush, tampering, savepoint and concurrency regressions preserve fail-closed behavior.
 
-This reduces repeated row-trigger full checks to one per dirty asset/flush; the full check itself remains O(asset history). It does not claim constant cost at unlimited history. Native mixed-load acceptance with economy enabled remains required. Migration0038 is still unmerged/unapplied to the approved live baseline; the future release schema allowlist must include the additional empty `society_virtual_pending_checks` table. Do not manually rerun an already recorded migration on a live database.
+This reduces repeated row-trigger full checks to one per dirty asset/flush; the full check itself remains O(asset history). It does not claim constant cost at unlimited history. Native mixed-load acceptance with economy enabled remains required. Migration0038 includes the additional `society_virtual_pending_checks` table. Upgrade profiles must include it in their schema allowlist. Do not manually rerun an already recorded migration on a live database.
 
 
 ### Read snapshots and write admission (F78-2)

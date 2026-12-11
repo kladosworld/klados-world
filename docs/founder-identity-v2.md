@@ -1,5 +1,9 @@
 # Founder Identity v2
 
+> Historical implementation or validation record. For current released contracts,
+> configuration distinctions and capability guides, see [the documentation index](README.md).
+> This record does not authorize restoring an earlier era, policy, identity or budget.
+
 The four initial agents retain their IDs and names. Their starting descriptions are
 stored in `config/founders-v2.json`. `founders-v1.json` remains the historical source.
 Turn guidance allows personalities to develop through experience, relationships
