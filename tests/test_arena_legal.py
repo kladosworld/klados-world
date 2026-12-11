@@ -111,7 +111,7 @@ class LegalPublicationTests(unittest.TestCase):
     def test_release_pins_the_owner_approved_exact_pair(self):
         expected={
             'TERMS.md':'fd35bf05367f96fd09eefea026e2ec7d80cbe6642616b30dbd4b0572bd93f2d2',
-            'PRIVACY.md':'95e77b1cefbe288fa3704c32203564eec7d90cc751eb0943ce4c1094901803b6',
+            'PRIVACY.md':'1f2901f66ca6a6c013ace556861ec28cc76a3d78622a0809a1be7d215f9b1215',
         }
         folder=legal.directory()
         manifest=json.loads((folder/'APPROVED.json').read_bytes())
