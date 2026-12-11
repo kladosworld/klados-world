@@ -26,7 +26,7 @@ from tests.test_arena_world_feed_browser import BROWSER
 class PublicRegistrationTests(InviteCase):
     def setUp(self):
         super().setUp()
-        setting=patch.dict(os.environ,KLADOS_EXTERNAL_AGENTS='public',KLADOS_RULES=str(rules.DEFAULT_PATH))
+        setting=patch.dict(os.environ,KLADOS_EXTERNAL_AGENTS='public',KLADOS_RULES=str(rules.DEFAULT_PATH),KLADOS_TRUSTED_PROXY_CIDRS='')
         setting.start();self.addCleanup(setting.stop)
         self.client=IdentifiedFixtureClient(create_app(connection_factory=self.connection,now=lambda:self.now),
                                           client=('127.0.0.1',12345))
@@ -174,8 +174,9 @@ class PublicRegistrationTests(InviteCase):
         with TestClient(registration_admin.create_admin_app(secret=secret,connection_factory=self.connection,
                 now=lambda:self.now),base_url='http://127.0.0.1:8765',client=('127.0.0.1',1234)) as console:
             self.assertEqual(console.get('/api/status').status_code,401)
-            headers={'Authorization':'Bearer '+secret}
+            headers={'Authorization':'Bearer '+secret,'Origin':'http://127.0.0.1:8765'}
             data=console.get('/api/status',headers=headers).json()
+            headers['X-CSRF-Token']=data['csrf_token']
             self.assertEqual(data['pending_count'],1)
             self.assertNotIn(agent['token'],json.dumps(data))
             self.assertNotIn('token_digest',json.dumps(data))
@@ -238,6 +239,105 @@ class PublicRegistrationTests(InviteCase):
         with self.assertRaises(external.HTTPException),self.connection() as conn:
             registration.admit(conn,'203.0.113.1',self.now)
         self.assertEqual(self.conn.execute('SELECT max(attempts) AS n FROM public_registration_attempts').fetchone()['n'],60)
+
+    def test_untrusted_forwarding_headers_cannot_reset_admission(self):
+        self.open()
+        for index in range(6):
+            response=self.client.post('/api/agents/register',json={'name':f'Untrusted {index}','description':'Synthetic.'},
+                headers={'X-Forwarded-For':f'192.0.2.{index+1}'})
+            self.assertEqual(response.status_code,201 if index<5 else 429)
+
+    def test_only_trusted_proxy_can_supply_one_valid_client_address(self):
+        self.open()
+        with patch.dict(os.environ,KLADOS_TRUSTED_PROXY_CIDRS='172.20.0.0/16'):
+            with IdentifiedFixtureClient(create_app(connection_factory=self.connection,now=lambda:self.now),
+                    client=('172.20.0.1',1234)) as proxy:
+                for index in range(6):
+                    response=proxy.post('/api/agents/register',json={'name':f'Trusted {index}','description':'Synthetic.'},
+                        headers={'X-Forwarded-For':f'192.0.2.{index+1}'})
+                    self.assertEqual(response.status_code,201,response.text)
+                for value in ('','evil','192.0.2.1,192.0.2.2','192.0.2.1 ','fe80::1%eth0'):
+                    response=proxy.post('/api/agents/register',json={'name':'Bad forwarder','description':'Synthetic.'},
+                        headers={'X-Forwarded-For':value})
+                    self.assertEqual(response.status_code,400,response.text)
+
+    def test_bad_proxy_config_stops_only_registration_not_existing_access(self):
+        self.open();agent=self.signup('Existing valid identity').json();self.approve(agent['id'])
+        with patch.dict(os.environ,KLADOS_TRUSTED_PROXY_CIDRS='invalid'):
+            with IdentifiedFixtureClient(create_app(connection_factory=self.connection,now=lambda:self.now),
+                    client=('127.0.0.1',1234)) as client:
+                self.assertEqual(client.get('/healthz').status_code,200)
+                self.assertEqual(client.get('/connect').status_code,200)
+                self.assertEqual(client.get('/api/agents/me',headers=self.headers(agent)).status_code,200)
+                status=client.get('/api/agents/registration').json()
+                self.assertFalse(status['open'])
+                self.assertEqual(status['reason'],'configuration_unavailable')
+                self.assertEqual(self.signup('Refused invalid config',client=client).status_code,503)
+
+    def test_uds_authorization_host_origin_csrf_and_panel_audit(self):
+        self.open()
+        app=registration_admin.create_admin_app(transport='uds',connection_factory=self.connection,now=lambda:self.now)
+        with TestClient(app,base_url='http://127.0.0.1:18082',client=None) as panel:
+            self.assertEqual(panel.get('/healthz').status_code,200)
+            self.assertIn('data-password-required="false"',panel.get('/').text)
+            self.assertEqual(panel.get('/api/status',headers={'Host':'evil.example'}).status_code,421)
+            response=panel.get('/api/status');data=response.json()
+            self.assertEqual(response.headers['X-Frame-Options'],'DENY')
+            self.assertIn('no-store',response.headers['Cache-Control'])
+            self.assertEqual(data['csrf_token'],panel.get('/api/status').json()['csrf_token'])
+            body=dict(operation='configure',is_open=False,capacity=10,expected_revision=1,
+                      reference='synthetic panel action',approved_by='untrusted-client-actor',apply=True)
+            origin={'Origin':'http://127.0.0.1:18082'}
+            self.assertEqual(panel.post('/api/decision',json=body).status_code,403)
+            self.assertEqual(panel.post('/api/decision',json=body,headers=origin).status_code,403)
+            forged='x'*43+'.'+'a'*64
+            panel.cookies.set('kw-admin-csrf-18082',forged,domain='127.0.0.1',path='/')
+            self.assertEqual(panel.post('/api/decision',json=body,headers=dict(origin,**{'X-CSRF-Token':forged})).status_code,403)
+            panel.cookies.set('kw-admin-csrf-18082',data['csrf_token'],domain='127.0.0.1',path='/')
+            result=panel.post('/api/decision',json=body,headers=dict(origin,**{'X-CSRF-Token':data['csrf_token']}))
+            self.assertEqual(result.status_code,200,result.text)
+            audit=self.conn.execute("SELECT data FROM society_events WHERE kind='registration_settings' ORDER BY id DESC LIMIT 1").fetchone()['data']
+            self.assertEqual(audit['approved_by'],'admin-panel')
+            restarted=registration_admin.create_admin_app(transport='uds',connection_factory=self.connection,now=lambda:self.now)
+            with TestClient(restarted,base_url='http://127.0.0.1:18082',client=None) as after:
+                after.cookies.update(panel.cookies)
+                next_body=dict(body,is_open=True,expected_revision=2)
+                self.assertEqual(after.post('/api/decision',json=next_body,headers=dict(origin,**{'X-CSRF-Token':data['csrf_token']})).status_code,403)
+                fresh=after.get('/api/status').json()['csrf_token']
+                self.assertNotEqual(fresh,data['csrf_token'])
+                self.assertEqual(after.post('/api/decision',json=next_body,headers=dict(origin,**{'X-CSRF-Token':fresh})).status_code,200)
+        with TestClient(app,base_url='http://127.0.0.1:18082',client=('127.0.0.1',1234)) as tcp:
+            self.assertEqual(tcp.get('/healthz').status_code,403)
+            self.assertEqual(tcp.get('/api/status').status_code,403)
+
+    @unittest.skipUnless(os.name=='posix','Native Unix socket/ownership validation')
+    def test_native_uds_health_and_csrf_without_tcp_or_outbound_access(self):
+        import httpx
+        import uvicorn
+        with tempfile.TemporaryDirectory(prefix='kw-admin-uds-') as temporary:
+            directory=Path(temporary);os.chmod(directory,0o700)
+            app=registration_admin.create_admin_app(transport='uds',connection_factory=self.connection,
+                now=lambda:self.now,socket_directory=directory)
+            server=uvicorn.Server(uvicorn.Config(app,uds=str(directory/'admin.sock'),access_log=False,log_level='critical',ws='none'))
+            thread=threading.Thread(target=server.run,daemon=True);thread.start()
+            try:
+                for _ in range(100):
+                    if server.started:break
+                    time.sleep(.05)
+                self.assertTrue(server.started)
+                with httpx.Client(transport=httpx.HTTPTransport(uds=str(directory/'admin.sock')),
+                        base_url='http://127.0.0.1:18082',trust_env=False) as panel:
+                    self.assertEqual(panel.get('/healthz').status_code,200)
+                    response=panel.get('/api/status')
+                    self.assertEqual(response.status_code,200,response.text)
+                    self.assertIn('csrf_token',response.json())
+            finally:
+                server.should_exit=True;thread.join(10)
+            os.chmod(directory,0o755)
+            with self.assertRaises(ValueError):registration_admin._socket_directory(directory)
+            os.chmod(directory,0o700)
+            link=directory/'link';link.symlink_to(directory,target_is_directory=True)
+            with self.assertRaises(ValueError):registration_admin._socket_directory(link)
 
     def test_untrusted_private_hosts_and_nonloopback_peers_denied(self):
         secret='synthetic-private-console-password-12345'
@@ -335,9 +435,13 @@ class PublicRegistrationTests(InviteCase):
 
 
 class ClosedRegistrationStatusTests(unittest.TestCase):
+    def test_invalid_proxy_configuration_is_not_trusted(self):
+        for value in ('bad','172.20.1.1/16','0.0.0.0/0','::/0','172.20.0.0/16,'):
+            with patch.dict(os.environ,KLADOS_TRUSTED_PROXY_CIDRS=value),self.assertRaises(ValueError):
+                registration.trusted_proxy_networks()
     @unittest.skipUnless(shutil.which('node'),'Requires Node')
     def test_public_status_javascript(self):
-        result=subprocess.run(['node','--test','tests/join_pages.test.cjs'],cwd=Path(__file__).parents[1],
+        result=subprocess.run(['node','--test','tests/join_pages.test.cjs','tests/registration_admin_pages.test.cjs'],cwd=Path(__file__).parents[1],
                               capture_output=True,text=True,timeout=30)
         self.assertEqual(result.returncode,0,result.stdout+result.stderr)
 

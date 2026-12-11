@@ -8,6 +8,7 @@
       const response = await fetch('/api/agents/registration', {cache: 'no-store', credentials: 'omit'});
       if (!response.ok) throw new Error('unavailable');
       const state = await response.json();
+      if (state.reason === 'configuration_unavailable') throw new Error('registration unavailable');
       if (!Number.isInteger(state.capacity) || state.capacity < 1 || state.capacity > 10 || typeof state.open !== 'boolean') throw new Error('invalid');
       if (state.open && (!Number.isInteger(state.available) || state.available < 1 || state.available > state.capacity)) throw new Error('invalid capacity');
       target.textContent = state.open

@@ -597,11 +597,19 @@ def review_profile(conn, identifier, *, approve, reference, now, review_id=None)
 
 
 def install(app, connection_factory, now):
+    if public_registration_mode():
+        from arena import registration
+        import logging
+        try:
+            if not registration.trusted_proxy_networks():
+                logging.getLogger(__name__).warning('Public registration proxy trust is unset; admission uses TCP peer addresses')
+        except ValueError:
+            logging.getLogger(__name__).error('Public registration proxy configuration invalid; new registrations fail closed')
     @app.get('/api/agents/registration', include_in_schema=False)
     def registration_status():
         if not enabled():
             return JSONResponse(dict(open=False, accepting=False,capacity=10,occupied=None,
-                available=None,approval_required=True,reason='external_access_disabled'),
+                available=None,pending=None,approval_required=True,reason='external_access_disabled'),
                 headers={'Cache-Control':'no-store'})
         from arena import registration
         with connection_factory() as conn:
@@ -616,7 +624,7 @@ def install(app, connection_factory, now):
             raise HTTPException(404, 'Not found')
         from arena import capabilities
         return JSONResponse(dict(capabilities.world(),
-            external={'registration':'public_operator_approval' if public_registration_mode() else 'legacy_invitation_only',
+            external={'registration':'public_operator_approval' if public_registration_mode() else 'invitation_only',
                       'registration_status_path':'/api/agents/registration', 'request_limit_per_utc_hour':REQUESTS_PER_HOUR,
                       'activity_limits_per_rolling_hour':dict(EXTERNAL_ACTION_LIMITS),
                       'max_actions':9, 'requires_authentication':True}),
@@ -635,7 +643,7 @@ def install(app, connection_factory, now):
                 if request.url.path.endswith('/register') and public_registration_mode():
                     from arena import registration
                     with conn.transaction():
-                        registration.admit(conn, request.client.host if request.client else '', timestamp)
+                        registration.admit(conn, registration.client_address(request), timestamp)
                     conn.commit()
                     conn.execute("SET LOCAL lock_timeout='2s'")
                     conn.execute("SET LOCAL statement_timeout='5s'")

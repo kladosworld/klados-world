@@ -8,6 +8,7 @@ import hmac
 import ipaddress
 import math
 import secrets
+import os
 from datetime import timedelta
 
 from fastapi import HTTPException
@@ -34,11 +35,18 @@ def status(conn):
     config = configured(conn)
     used = occupied(conn)
     public = external_agents.public_registration_mode()
-    return dict(open=public and config['is_open'] and used < config['capacity'],
-                accepting=public and config['is_open'], capacity=config['capacity'],
+    try:
+        trusted_proxy_networks()
+        admission_available=True
+    except ValueError:
+        admission_available=False
+    return dict(open=public and admission_available and config['is_open'] and used < config['capacity'],
+                accepting=public and admission_available and config['is_open'], capacity=config['capacity'],
                 occupied=used, available=max(0, config['capacity']-used),
                 revision=config['revision'], approval_required=True,
+                pending=conn.execute("SELECT count(*) AS n FROM public_registrations WHERE status='pending'").fetchone()['n'],
                 reason=('external_access_disabled' if not public else
+                        'configuration_unavailable' if not admission_available else
                         'closed' if not config['is_open'] else
                         'full' if used >= config['capacity'] else 'open'))
 
@@ -69,6 +77,8 @@ def configure(conn, *, is_open, capacity, expected_revision, reference, approved
         raise ValueError('Registration capacity must be between 1 and 10')
     if type(expected_revision) is not int or expected_revision < 0:
         raise ValueError('Expected settings revision required')
+    if is_open and external_agents.public_registration_mode():
+        trusted_proxy_networks()
     if apply:
         _lock(conn)
     current = configured(conn)
@@ -119,6 +129,37 @@ def admit(conn, peer, now):
             (bucket,window,limit)).fetchone()
         if row is None:
             raise HTTPException(429,'Registration request limit reached',headers={'Retry-After':str(retry)})
+
+
+def trusted_proxy_networks():
+    raw=os.getenv('KLADOS_TRUSTED_PROXY_CIDRS','').strip()
+    if not raw:
+        return []
+    try:
+        networks=[ipaddress.ip_network(value.strip(),strict=True) for value in raw.split(',')]
+        if len(networks)>16 or any(network.prefixlen==0 for network in networks):
+            raise ValueError()
+        return networks
+    except ValueError:
+        raise ValueError('Trusted registration proxy configuration unavailable') from None
+
+
+def client_address(request):
+    """Trust a single overwritten forwarding value only from explicitly trusted peers."""
+    try:
+        peer=ipaddress.ip_address(request.client.host if request.client else '')
+        networks=trusted_proxy_networks()
+    except ValueError:
+        raise HTTPException(503,'Registration client address unavailable') from None
+    if not any(peer in network for network in networks):
+        return str(peer)
+    forwarded=request.headers.get('x-forwarded-for','')
+    try:
+        if not forwarded or forwarded!=forwarded.strip() or ',' in forwarded or '%' in forwarded:
+            raise ValueError()
+        return str(ipaddress.ip_address(forwarded))
+    except ValueError:
+        raise HTTPException(400,'Invalid proxy client address') from None
 
 
 def pending(conn, identifier):

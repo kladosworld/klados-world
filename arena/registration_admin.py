@@ -4,6 +4,11 @@ Run the console only on loopback; use the existing approved SSH tunnel for remot
 operators. The access password is read without echo, never in URLs or logs.
 """
 import argparse
+from contextlib import asynccontextmanager
+import hashlib
+import re
+import secrets
+import stat
 from datetime import datetime, timezone
 import getpass
 import hmac
@@ -43,47 +48,99 @@ def perform(conn, body, now):
         apply=body.get('apply',False))
 
 
-def create_admin_app(*, secret, connection_factory=None, now=None):
-    if not isinstance(secret,str) or len(secret)<32:
-        raise ValueError('Private console password must contain at least 32 characters')
+def _socket_directory(path):
+    try:
+        info=os.lstat(path)
+        if (not stat.S_ISDIR(info.st_mode) or stat.S_IMODE(info.st_mode)!=0o700
+                or info.st_uid not in (0,os.getuid())):
+            raise ValueError()
+    except (OSError,ValueError,AttributeError):
+        raise ValueError('Private admin socket directory must be owned and mode 0700, without a symlink') from None
+
+
+def create_admin_app(*, secret=None, connection_factory=None, now=None,
+                     transport='tcp',port=None,socket_directory=None):
+    if transport not in ('tcp','uds'):
+        raise ValueError('Unknown private admin transport')
+    if (secret is not None and (not isinstance(secret,str) or len(secret)<32)) or (transport=='tcp' and secret is None):
+        raise ValueError('Local console password must contain at least 32 characters')
+    if transport=='uds':
+        port=18082 if port is None else port
+        if type(port) is not int or not 1<=port<=65535:
+            raise ValueError('Invalid private admin port')
     connect = connection_factory or (lambda:db.connect_web(os.environ['ARENA_DATABASE_URL']))
     now = now or (lambda:datetime.now(timezone.utc))
-    app = FastAPI(docs_url=None,redoc_url=None,openapi_url=None)
+    csrf_key=secrets.token_bytes(32)
+    cookie_name='kw-admin-csrf-'+(str(port) if port else 'local')
+    def valid_csrf(value):
+        if not isinstance(value,str) or re.fullmatch(r'[A-Za-z0-9_-]{43}\.[0-9a-f]{64}',value) is None:
+            return False
+        nonce,signature=value.split('.')
+        expected=hmac.new(csrf_key,nonce.encode(),hashlib.sha256).hexdigest()
+        return hmac.compare_digest(signature,expected)
+    def csrf_session(request):
+        value=request.cookies.get(cookie_name)
+        if valid_csrf(value):
+            return value
+        nonce=secrets.token_urlsafe(32)
+        return nonce+'.'+hmac.new(csrf_key,nonce.encode(),hashlib.sha256).hexdigest()
+    @asynccontextmanager
+    async def lifespan(app):
+        if transport=='uds' and socket_directory is not None:
+            _socket_directory(socket_directory)
+        yield
+    app = FastAPI(docs_url=None,redoc_url=None,openapi_url=None,lifespan=lifespan)
     static = Path(__file__).with_name('operator_static')
-
+    def secure(response):
+        response.headers.update({'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',
+            'X-Frame-Options':'DENY','Referrer-Policy':'no-referrer','Content-Security-Policy':
+            "default-src 'self'; frame-ancestors 'none'; form-action 'none'; object-src 'none'"})
+        return response
+    def reject(detail,status):
+        return secure(JSONResponse({'detail':detail},status_code=status))
     @app.middleware('http')
     async def private_gate(request, call_next):
-        host = request.url.hostname
-        peer = request.client.host if request.client else ''
-        if peer not in ('127.0.0.1','::1') or host not in ('127.0.0.1','localhost','::1'):
-            return JSONResponse({'detail':'Loopback operator access only'},status_code=403)
-        origin = request.headers.get('origin')
-        expected = str(request.base_url).rstrip('/')
-        if origin is not None and origin!=expected:
-            return JSONResponse({'detail':'Cross-origin requests denied'},status_code=403)
-        if request.url.path.startswith('/api/'):
-            supplied = request.headers.get('authorization','')
+        if transport=='uds':
+            if request.scope.get('client') not in (None,(),[]):
+                return reject('Private socket access only',403)
+            if request.headers.get('host') not in (f'127.0.0.1:{port}',f'localhost:{port}'):
+                return reject('Private admin Host refused',421)
+        else:
+            peer=request.client.host if request.client else ''
+            if peer not in ('127.0.0.1','::1') or request.url.hostname not in ('127.0.0.1','localhost','::1'):
+                return reject('Loopback operator access only',403)
+        origin=request.headers.get('origin')
+        expected=str(request.base_url).rstrip('/')
+        if (origin is not None and origin!=expected) or (request.method=='POST' and origin!=expected):
+            return reject('Same-origin administrative request required',403)
+        if request.url.path.startswith('/api/') and secret is not None:
+            supplied=request.headers.get('authorization','')
             if not hmac.compare_digest(supplied.encode(),('Bearer '+secret).encode()):
-                return JSONResponse({'detail':'Operator authorization required'},status_code=401)
+                return reject('Operator authorization required',401)
         if request.method=='POST':
+            header=request.headers.get('x-csrf-token','')
+            cookie=request.cookies.get(cookie_name,'')
+            if not valid_csrf(header) or not hmac.compare_digest(header.encode(),cookie.encode()):
+                return reject('Private CSRF session required; refresh the console',403)
             if request.headers.get('content-type','').split(';',1)[0]!='application/json':
-                return JSONResponse({'detail':'JSON required'},status_code=400)
+                return reject('JSON required',400)
             chunks=[];size=0
             async for chunk in request.stream():
                 size+=len(chunk)
                 if size>4096:
-                    return JSONResponse({'detail':'Request too large'},status_code=413)
+                    return reject('Request too large',413)
                 chunks.append(chunk)
             request._body=b''.join(chunks)
-        response = await call_next(request)
-        response.headers.update({'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',
-            'Referrer-Policy':'no-referrer','Content-Security-Policy':
-            "default-src 'self'; frame-ancestors 'none'; form-action 'none'; object-src 'none'"})
-        return response
+        return secure(await call_next(request))
+
+    @app.get('/healthz')
+    def health():
+        return JSONResponse({'ok':True})
 
     @app.get('/')
     def page():
-        return HTMLResponse((static/'registration-admin.html').read_text(encoding='utf-8'))
+        markup=(static/'registration-admin.html').read_text(encoding='utf-8')
+        return HTMLResponse(markup.replace('<body>', '<body data-password-required="'+str(secret is not None).lower()+'" data-transport="'+transport+'">'))
 
     @app.get('/admin.js')
     def script():
@@ -108,8 +165,17 @@ def create_admin_app(*, secret, connection_factory=None, now=None):
                                 headers={'Retry-After':'2'})
 
     @app.get('/api/status')
-    def status():
-        return execute()
+    def status(request: Request):
+        response=execute()
+        if response.status_code!=200:
+            return response
+        token=csrf_session(request)
+        result=json.loads(response.body)
+        result['csrf_token']=token
+        response=JSONResponse(result)
+        # Anti-CSRF nonce only, never an identity or bearer credential. SSH owns auth.
+        response.set_cookie(cookie_name,token,httponly=True,samesite='strict',path='/')
+        return response
 
     @app.post('/api/decision')
     async def decision(request: Request):
@@ -117,6 +183,8 @@ def create_admin_app(*, secret, connection_factory=None, now=None):
             body=json.loads(await request.body())
         except (ValueError,UnicodeError,RecursionError):
             return JSONResponse({'detail':'Invalid JSON'},status_code=400)
+        if transport=='uds' and isinstance(body,dict):
+            body=dict(body,approved_by='admin-panel')
         return await run_in_threadpool(execute,body)
 
     return app

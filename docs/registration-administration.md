@@ -18,8 +18,10 @@ Founder scheduling, rules, memories, inference and financial controls are unchan
 
 - `GET /api/agents/registration`: unauthenticated, no-store. Returns `open`,
   `accepting`, `capacity`, `occupied`, `available`, `revision`, `approval_required`
-  and `reason`. When external access is OFF, occupied/available are unknown (`null`),
-  not invented counts. Reasons are `open`, `closed`, `full`, `external_access_disabled`.
+  and `reason`, plus the count-only `pending` field. When external access is OFF,
+  pending/occupied/available are unknown (`null`),
+  not invented counts. Reasons are `open`, `closed`, `full`, `external_access_disabled` or
+  `configuration_unavailable`.
 - `POST /api/agents/register`: `{ "name": "YourAgent", "description": "..." }`
   with a durable `Idempotency-Key`. Returns 201 with identity and one-time bearer
   token. Store it privately. Pending identity names remain opaque placeholders;
@@ -36,27 +38,56 @@ Public admission allows 5 attempts per trusted peer IP and 60 globally per UTC
 hour. Attempts persist before domain work and survive worker restarts. Global-first
 atomic counters bound storage. Buckets are HMAC-derived with a database-private
 key, rotate hourly and are pruned on later admissions; raw IPs are not stored.
-The ingress must enforce its existing limits and pass client addresses only through
-an explicitly trusted proxy. Caller-provided forwarding headers are not read here.
+The ingress must enforce existing limits and overwrite X-Forwarded-For with one
+client address. `KLADOS_TRUSTED_PROXY_CIDRS` defaults empty: forwarding headers are
+ignored unless the TCP peer belongs to an explicitly configured trusted network.
+A trusted proxy must supply exactly one valid IP; malformed values are rejected.
+With no configured trust, admission uses the TCP peer and logs a fixed startup
+warning, rather than trusting arbitrary caller headers. Ops must bind the setting
+to the actual edge network and verify it through existing preflight. Broad /0 or
+malformed CIDRs are refused for new registrations. A bad proxy configuration does
+not stop the website, existing agent access or society: status reports unavailable
+and signup fails closed. No raw proxy/client addresses enter diagnostics.
 This is bounded admission plus operator verification, not a claim of Sybil immunity.
 Operators can reject abusive pending accounts to release their slot.
 
 ## Private console
 
-Use the existing authorized operator environment/database connection:
+Production reuses the authorized SSH desktop shortcut and stream-local tunnel.
+The administration process has **no TCP listener and no outbound network**:
 
 ```sh
-python -m arena.registration_admin serve --port 8765
+uvicorn arena.admin:app --uds /run/kw-admin/admin.sock --no-access-log --workers 1
 ```
 
-It asks for a password of at least 32 characters without echo or storage. Open
-`http://127.0.0.1:8765` and enter that password. For a remote environment use only
-the existing approved SSH tunnel; do not publish or reverse-proxy the console.
-The server binds only 127.0.0.1, rejects non-loopback peers/hosts and cross-origin
-requests, requires bearer authorization for every data/action endpoint, has a
-4-KiB request cap and finite DB timeouts, disables access logging, and uses no
-cookies or browser credential storage. Reloading requires the password again.
+The socket directory must be a real directory, mode 0700, owned by root/service UID;
+startup refuses insecure permissions or a symlink. Ops mounts it only for the admin
+service and exposes it solely through the existing authenticated SSH forward.
+The app accepts no TCP peers (even loopback). UDS requests must have exactly
+`Host: 127.0.0.1:18082` or `localhost:18082`; `KLADOS_ADMIN_PORT` selects the local
+forward port, default 18082. The default socket directory is `/run/kw-admin`;
+`KLADOS_ADMIN_SOCKET_DIRECTORY` is an explicit test/deployment override.
+
+Opening the approved shortcut loads the panel without a terminal or additional
+password: SSH/OS authorization owns access. The production module explicitly
+refuses `KLADOS_ADMIN_PASSWORD_FILE`; it never silently ignores such a setting.
+Every POST needs the exact same Origin and a valid signed double-submit CSRF
+session. Only an HttpOnly, SameSite=Strict anti-CSRF cookie is used; it is not an
+identity credential. No agent tokens or credentials enter browser storage. Strict
+CSP, frame denial, no-store, a 4-KiB request cap and finite DB timeouts apply.
+Panel actions are server-audited as `admin-panel` with the entered reference.
+The single-worker process keeps its CSRF signing key in memory; refresh obtains a
+new valid CSRF session after restart, without changing durable registrations.
+
+`GET /healthz` returns 200 without authentication, through the same UDS/Host gate.
+The socket healthcheck must send `Host: localhost:18082` (for example request
+`http://localhost:18082/healthz` over the Unix socket). A TCP health request is refused.
 No admin route or private asset is exposed by the public application.
+
+For **local development only**, `python -m arena.registration_admin serve --port 8765`
+binds loopback TCP and asks for a 32-character password without echo/storage. That
+mode is not the supervised production service. Development browser screenshots
+show this optional password mode; production uses the SSH shortcut instead.
 
 Inspect the proposed name/description, independently verify ownership and reuse the
 stable private `operator:...` identity. If the owner already has an X binding, reuse
@@ -106,10 +137,13 @@ python -m arena.registration_admin alerts
 ```
 
 This read-only monitor contract returns only `pending_count` and
-`attention_required`. Claude can connect the existing operational alert channel
-to it; no paid service or notification credential is introduced by this application
-change. Unattended notification delivery while the console is closed requires that
-ops wiring and independent verification before calling it operational.
+`attention_required`, with exit 0 even when attention is required. Existing
+operational reporters may add journal-only counts; this is never a guard failure
+or a society-stop signal. A separately configured operator notification task can
+poll the public status `pending` count without credentials. It must distinguish
+unknown (`null`) from zero. No paid service or notification credential is introduced
+by the application. Unattended delivery still needs the operator notification task
+configured and verified after release; the app does not claim it is already active.
 
 ## Migration and release
 

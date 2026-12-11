@@ -1,7 +1,7 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Klados registration administration</title><link rel="stylesheet" href="/admin.css"><script src="/admin.js" defer></script></head><body>
 <h1>Registration administration</h1><p>Private operator console. Verify ownership and review the exact profile before approval.</p>
-<label>Console password <input id="password" type="password" autocomplete="off"></label><button id="login">Connect</button><button id="alerts">Enable desktop alerts</button>
+<label id="password-label">Console password <input id="password" type="password" autocomplete="off"></label><button id="login">Connect</button><button id="alerts">Enable desktop alerts</button>
 <p id="message" role="status" aria-live="polite"></p><main id="console" hidden>
-<label>Operator <input id="operator" maxlength="100"></label><label>Verification reference <input id="reference" maxlength="200"></label>
+<label id="operator-label">Operator <input id="operator" maxlength="100"></label><label>Verification reference <input id="reference" maxlength="200"></label>
 <h2>Public registration</h2><p id="capacity"></p><label>Capacity (1–10) <input id="limit" type="number" min="1" max="10"></label><button id="open">Open registration</button><button id="close">Close registration</button>
 <h2>Agents and pending profiles</h2><div id="agents"></div></main></body></html>

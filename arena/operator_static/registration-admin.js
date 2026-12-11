@@ -1,12 +1,12 @@
-/* Private loopback console. Password remains in memory; no cookies/local storage. */
+/* Private console. SSH owns production authorization; cookies contain only CSRF. */
 (() => {
   'use strict';
-  let token = '', current = null, known = null;
+  let token = '', csrf = '', current = null, known = null;
   const el = id => document.getElementById(id);
   const message = text => { el('message').textContent = text; };
   async function api(path, body) {
-    const response = await fetch(path, {method: body ? 'POST' : 'GET', cache: 'no-store', credentials: 'omit',
-      headers: {'Authorization': 'Bearer ' + token, ...(body ? {'Content-Type': 'application/json'} : {})},
+    const response = await fetch(path, {method: body ? 'POST' : 'GET', cache: 'no-store', credentials: 'same-origin',
+      headers: {...(token ? {'Authorization': 'Bearer ' + token} : {}), ...(body ? {'Content-Type': 'application/json', 'X-CSRF-Token': csrf} : {})},
       ...(body ? {body: JSON.stringify(body)} : {})});
     const data = await response.json();
     if (!response.ok) throw new Error(data.detail || 'Administration unavailable');
@@ -22,6 +22,7 @@
   const node = (tag, text) => { const n = document.createElement(tag); n.textContent = text; return n; };
   async function refresh() {
     current = await api('/api/status'); el('console').hidden = false;
+    csrf = current.csrf_token;
     const state = current.registration;
     el('capacity').textContent = `${state.accepting ? 'Open' : 'Closed'} · ${state.occupied}/${state.capacity} occupied · ${state.available} available · ${current.pending_count} pending`;
     el('limit').value = state.capacity;
@@ -55,5 +56,13 @@
   el('login').onclick = async () => { token = el('password').value; el('password').value = ''; try { await refresh(); message('Connected.'); } catch (error) { message(error.message); } };
   el('alerts').onclick = () => { if (window.Notification) Notification.requestPermission().then(p => message(`Desktop notifications: ${p}. Keep this console open.`)); };
   for (const mode of ['open', 'close']) el(mode).onclick = () => decide({operation: 'configure', is_open: mode === 'open', capacity: Number(el('limit').value), expected_revision: current.registration.revision});
-  setInterval(() => { if (token) refresh().catch(() => message('Refresh unavailable; last displayed state may be stale.')); }, 30000);
+  const socketSession = document.body.dataset.passwordRequired === 'false';
+  if (document.body.dataset.transport === 'uds') {
+    el('operator').value = 'admin-panel'; el('operator-label').hidden = true;
+  }
+  if (socketSession) {
+    el('password-label').hidden = true; el('login').hidden = true;
+    refresh().then(() => message('Private socket session.')).catch(error => message(error.message));
+  }
+  setInterval(() => { if (token || socketSession) refresh().catch(() => message('Refresh unavailable; last displayed state may be stale.')); }, 30000);
 })();
