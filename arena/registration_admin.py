@@ -25,6 +25,25 @@ from starlette.concurrency import run_in_threadpool
 from arena import db, registration
 
 
+SAFE_ADMIN_ERRORS = {
+    'Registration settings changed; inspect current revision': 'Settings changed. Refresh the console and inspect the current revision.',
+    'Profile review changed; inspect the current candidate': 'Profile changed. Refresh and review the current profile before approval.',
+    'Owner or agent already has a verified binding': 'Owner or agent already has a verified binding. Inspect the existing identity.',
+    'A stable operator:owner-id or x:handle is required': 'Use a stable operator:owner-id or the existing x:handle identity.',
+    'Exact reviewed profile, verified owner and explicit attestation required': 'Review the exact profile and attest verified ownership before approval.',
+    'Capacity cannot be below occupied slots, including pending registrations': 'Capacity cannot be lower than occupied slots, including pending registrations.',
+    'Approval cannot override a rejection or participation restriction': 'Approval cannot clear a rejection or participation restriction.',
+    'Approval cannot override credential suspension or revocation': 'Approval cannot clear credential suspension or revocation.',
+    'Profile requires revision': 'The profile needs revision before approval.',
+}
+
+
+def safe_refusal(error):
+    # Only literal messages leave the server; unknown exceptions never echo inputs.
+    return SAFE_ADMIN_ERRORS.get(str(error),
+        'Request refused. Refresh state and check the profile, owner, capacity and verification reference.')
+
+
 def perform(conn, body, now):
     if not isinstance(body, dict):
         raise ValueError('Invalid administrative request')
@@ -78,12 +97,12 @@ def create_admin_app(*, secret=None, connection_factory=None, now=None,
         nonce,signature=value.split('.')
         expected=hmac.new(csrf_key,nonce.encode(),hashlib.sha256).hexdigest()
         return hmac.compare_digest(signature,expected)
-    def csrf_session(request):
-        value=request.cookies.get(cookie_name)
-        if valid_csrf(value):
-            return value
-        nonce=secrets.token_urlsafe(32)
-        return nonce+'.'+hmac.new(csrf_key,nonce.encode(),hashlib.sha256).hexdigest()
+    nonce=secrets.token_urlsafe(32)
+    process_csrf=nonce+'.'+hmac.new(csrf_key,nonce.encode(),hashlib.sha256).hexdigest()
+    def csrf_session():
+        # Never construct a response cookie from request data, even after validation.
+        # All SSH-authorized operators share this process-level administrative scope.
+        return process_csrf
     @asynccontextmanager
     async def lifespan(app):
         if transport=='uds' and socket_directory is not None:
@@ -159,7 +178,7 @@ def create_admin_app(*, secret=None, connection_factory=None, now=None,
         except UniqueViolation:
             return JSONResponse({"detail":"Owner or profile already bound; inspect current state"},status_code=409)
         except ValueError as error:
-            return JSONResponse({'detail':str(error)},status_code=400)
+            return JSONResponse({'detail':safe_refusal(error)},status_code=400)
         except (db.DatabaseBusy,OperationalError,LockNotAvailable,QueryCanceled):
             return JSONResponse({'detail':'Administration busy; inspect state before retrying'},status_code=503,
                                 headers={'Retry-After':'2'})
@@ -169,7 +188,7 @@ def create_admin_app(*, secret=None, connection_factory=None, now=None,
         response=execute()
         if response.status_code!=200:
             return response
-        token=csrf_session(request)
+        token=csrf_session()
         result=json.loads(response.body)
         result['csrf_token']=token
         response=JSONResponse(result)
@@ -232,7 +251,7 @@ def main(argv=None):
         print(json.dumps(result))
         return 0
     except ValueError as error:
-        print(str(error))
+        print(safe_refusal(error))
         return 1
     except (KeyError,db.DatabaseBusy,OperationalError,LockNotAvailable,QueryCanceled,UniqueViolation):
         # Never echo database connection details or credential-bearing exceptions.

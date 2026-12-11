@@ -5,6 +5,7 @@ from datetime import timedelta
 import json
 import os
 from pathlib import Path
+from types import SimpleNamespace
 import shutil
 import socket
 import subprocess
@@ -188,6 +189,11 @@ class PublicRegistrationTests(InviteCase):
             self.assertEqual(console.post('/api/decision',headers=dict(headers,**{'Content-Type':'application/json'}),content=b'x'*4097).status_code,413)
             self.assertEqual(console.post('/api/decision',headers=headers,json=body).status_code,200)
             self.assertEqual(console.get('/api/status',headers=headers).json()['pending_count'],0)
+            with patch.object(registration,'configure',side_effect=ValueError('PRIVATE_ERROR_SENTINEL')):
+                result=console.post('/api/decision',headers=headers,json=dict(operation='configure',is_open=False,
+                    capacity=10,expected_revision=1,reference='synthetic',approved_by='test',apply=True))
+                self.assertEqual(result.status_code,400)
+                self.assertNotIn('PRIVATE_ERROR_SENTINEL',result.text)
         for path in ('/api/registration-admin','/admin','/static/registration-admin.js','/static/registration-admin.html'):
             self.assertEqual(self.client.get(path).status_code,404)
 
@@ -333,9 +339,9 @@ class PublicRegistrationTests(InviteCase):
                     self.assertIn('csrf_token',response.json())
             finally:
                 server.should_exit=True;thread.join(10)
-            os.chmod(directory,0o755)
-            with self.assertRaises(ValueError):registration_admin._socket_directory(directory)
-            os.chmod(directory,0o700)
+            insecure=SimpleNamespace(st_mode=0o40755,st_uid=os.getuid())
+            with patch.object(registration_admin.os,'lstat',return_value=insecure),self.assertRaises(ValueError):
+                registration_admin._socket_directory(directory)
             link=directory/'link';link.symlink_to(directory,target_is_directory=True)
             with self.assertRaises(ValueError):registration_admin._socket_directory(link)
 

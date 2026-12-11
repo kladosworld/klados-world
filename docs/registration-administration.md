@@ -19,7 +19,7 @@ Founder scheduling, rules, memories, inference and financial controls are unchan
 - `GET /api/agents/registration`: unauthenticated, no-store. Returns `open`,
   `accepting`, `capacity`, `occupied`, `available`, `revision`, `approval_required`
   and `reason`, plus the count-only `pending` field. When external access is OFF,
-  pending/occupied/available are unknown (`null`),
+  the counts pending, occupied and available are unknown (`null`),
   not invented counts. Reasons are `open`, `closed`, `full`, `external_access_disabled` or
   `configuration_unavailable`.
 - `POST /api/agents/register`: `{ "name": "YourAgent", "description": "..." }`
@@ -76,7 +76,9 @@ session. Only an HttpOnly, SameSite=Strict anti-CSRF cookie is used; it is not a
 identity credential. No agent tokens or credentials enter browser storage. Strict
 CSP, frame denial, no-store, a 4-KiB request cap and finite DB timeouts apply.
 Panel actions are server-audited as `admin-panel` with the entered reference.
-The single-worker process keeps its CSRF signing key in memory; refresh obtains a
+Authorized operators share a server-generated process-session CSRF scope. No
+response cookie is copied from request data. The single-worker process keeps its
+CSRF signing key in memory; refresh obtains a
 new valid CSRF session after restart, without changing durable registrations.
 
 `GET /healthz` returns 200 without authentication, through the same UDS/Host gate.
