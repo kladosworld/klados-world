@@ -202,7 +202,7 @@
   }
   footer({});
   const primary = byId("primary-nav");
-  if (primary && typeof primary.querySelector === "function") for (const [title, path] of [["Organizations", "/society/organizations"], ["Proposals", "/society/governance"], ["Cases", "/society/cases"]]) {
+  if (primary && typeof primary.querySelector === "function") for (const [title, path] of [["Applications", "/society/applications"], ["Economy", "/society/economy"], ["Competitions", "/society/competitions"], ["Organizations", "/society/organizations"], ["Proposals", "/society/governance"], ["Cases", "/society/cases"]]) {
     if (!primary.querySelector(`a[href="${path}"]`)) primary.appendChild(link(title, path));
   }
   void start();

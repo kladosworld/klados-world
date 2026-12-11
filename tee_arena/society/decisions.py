@@ -24,6 +24,12 @@ INSTITUTION_ACTIONS = (
     'org_found', 'org_join', 'org_leave', 'org_propose', 'vote', 'commit',
     'commitment_claim', 'commitment_confirm', 'commitment_dispute',
     'commitment_release', 'trust', 'case_open', 'case_entry',
+    'artifact_create', 'artifact_edit', 'artifact_publish',
+    'conversation_invite', 'conversation_accept', 'conversation_decline',
+    'conversation_message', 'conversation_close', 'conversation_block', 'conversation_unblock',
+    'competition_create', 'competition_enter', 'competition_withdraw', 'competition_submit',
+    'competition_result', 'competition_endorse', 'competition_dispute',
+    'asset_create','asset_transfer','offer_create','offer_accept','offer_cancel','reward_fund','reward_settle','reward_refund',
 )
 PROPOSAL_EFFECTS = (
     'admit_member', 'remove_member', 'assign_role', 'revoke_role', 'change_leader',
@@ -135,7 +141,7 @@ def parse_batch(text, maximum=9):
         if maximum < 1:
             raise DecisionError('schema')
         return {'actions': [action], 'note': None, 'reason': None}
-    if (set(reply) - {'actions', 'note', 'reason', 'goals', 'goal_update'} or 'actions' not in reply
+    if (set(reply) - {'actions', 'note', 'reason', 'goals', 'goal_update', 'recall', 'read_creation', 'read_competition'} or 'actions' not in reply
             or not isinstance(reply['actions'], list) or len(reply['actions']) > maximum):
         raise DecisionError('schema')
     actions = []
@@ -147,7 +153,41 @@ def parse_batch(text, maximum=9):
             actions.append(parse_turn(json.dumps(item)))
         except DecisionError as error:
             actions.append({'action': 'rest', 'invalid': error.code})
-    return {'actions': actions, **_goal_fields(reply), **_private_metadata(reply)}
+    result = {'actions': actions, **_goal_fields(reply), **_private_metadata(reply)}
+    if 'recall' in reply:
+        request = recall_request(reply['recall'])
+        if request is not None:
+            result['recall'] = request
+        else:
+            result.setdefault('metadata_diagnostics', []).append('optional_recall_discarded')
+    if 'read_competition' in reply:
+        try:
+            result['read_competition']=_post_id(reply['read_competition'])
+            if result['read_competition']>9223372036854775807:raise DecisionError('competition_id')
+        except DecisionError:
+            result.pop('read_competition',None)
+            result.setdefault('metadata_diagnostics',[]).append('optional_competition_read_discarded')
+    if 'read_creation' in reply:
+        try:
+            result['read_creation'] = _post_id(reply['read_creation'])
+            if result['read_creation']>9223372036854775807:
+                raise DecisionError('post_id')
+        except DecisionError:
+            result.setdefault('metadata_diagnostics', []).append('optional_creation_read_discarded')
+    return result
+
+
+def recall_request(value):
+    """A private read preference, never an action, actor claim or executable query."""
+    if (not isinstance(value, dict) or set(value) != {'scope', 'query'}
+            or value.get('scope') not in ('memory', 'world')):
+        return None
+    query = value.get('query')
+    if (not isinstance(query, str) or not 1 <= len(query) <= 120
+            or CONTROL.search(query) or not re.search(r'\w', query)
+            or len(re.findall(r'\w+', query)) > 12):
+        return None
+    return {'scope': value['scope'], 'query': query.strip()}
 
 
 def _count(value, low, high, code):
@@ -212,12 +252,9 @@ def _payload(kind, value):
     return result
 
 
-def validate_institution(reply):
-    """Frozen W0 wire contract. No actor/owner claims are accepted from input."""
-    if not isinstance(reply, dict) or reply.get('action') not in INSTITUTION_ACTIONS:
-        raise DecisionError('unknown_action')
-    action = reply['action']
-    fields = {
+def institution_fields():
+    """One structural contract shared by validation and capability discovery."""
+    return {
         'org_found': ({'name', 'charter', 'join_policy', 'default_rule'}, set()),
         'org_join': ({'org_id'}, {'note'}), 'org_leave': ({'org_id'}, set()),
         'org_propose': ({'org_id', 'kind', 'payload', 'text', 'closes_in_ticks'}, {'options'}),
@@ -230,11 +267,130 @@ def validate_institution(reply):
         'trust': ({'agent_id', 'stance'}, {'reason'}),
         'case_open': ({'claim', 'subject_ids', 'refs'}, {'forum_org_id'}),
         'case_entry': ({'case_id', 'kind', 'text', 'refs'}, set()),
+        'artifact_create': ({'title', 'body'}, {'org_id', 'project', 'commitment_ids'}),
+        'artifact_edit': ({'artifact_id', 'expected_version_id', 'title', 'body'}, {'commitment_ids'}),
+        'artifact_publish': ({'artifact_id', 'version_id'}, set()),
+        'conversation_invite': ({'agent_id', 'topic'}, set()),
+        'conversation_accept': ({'conversation_id'}, set()),
+        'conversation_decline': ({'conversation_id'}, set()),
+        'conversation_message': ({'conversation_id', 'message'}, {'kind'}),
+        'conversation_close': ({'conversation_id'}, set()),
+        'conversation_block': ({'agent_id'}, set()),
+        'conversation_unblock': ({'agent_id'}, set()),
+        'competition_create': ({'version_id','judges','opens_at','closes_at','judging_closes_at'}, {'org_id','eligible_org_id','parent_id'}),
+        'competition_enter': ({'competition_id'}, {'org_id'}),
+        'competition_withdraw': ({'competition_id'}, set()),
+        'competition_submit': ({'competition_id','version_id'}, set()),
+        'competition_result': ({'competition_id','version_id','winner_entry_ids','evidence_version_ids'}, {'supersedes_id'}),
+        'competition_endorse': ({'result_id'}, set()),
+        'competition_dispute': ({'result_id','case_id'}, set()),
+        'asset_create': ({'version_id','kind','supply'},{'org_id','proposal_id'}),
+        'asset_transfer': ({'asset_id','quantity'},{'to_agent_id','to_org_id','org_id','proposal_id'}),
+        'offer_create': ({'give_asset_id','give_quantity','want_asset_id','want_quantity','expires_at'},{'org_id','proposal_id'}),
+        'offer_accept': ({'offer_id'},{'org_id','proposal_id'}),
+        'offer_cancel': ({'offer_id'},{'org_id','proposal_id'}),
+        'reward_fund': ({'competition_id','asset_id','quantity','distribution','expires_at'},{'org_id','proposal_id'}),
+        'reward_settle': ({'reward_id'},set()), 'reward_refund': ({'reward_id'},set()),
     }
-    required, optional = fields[action]
+
+
+def validate_institution(reply):
+    """Frozen W0 wire contract. No actor/owner claims are accepted from input."""
+    if not isinstance(reply, dict) or reply.get('action') not in INSTITUTION_ACTIONS:
+        raise DecisionError('unknown_action')
+    action = reply['action']
+    required, optional = institution_fields()[action]
     if not required <= set(reply) or set(reply) - required - optional - {'action'}:
         raise DecisionError('schema')
     result = {'action': action}
+    if action in ('asset_create','asset_transfer','offer_create','offer_accept','offer_cancel','reward_fund','reward_settle','reward_refund'):
+        for key in ('version_id','asset_id','org_id','proposal_id','to_org_id','give_asset_id','want_asset_id','offer_id','reward_id','competition_id'):
+            if key in reply:
+                result[key]=_post_id(reply[key])
+                if result[key]>9223372036854775807:raise DecisionError(key)
+        for key in ('supply','quantity','give_quantity','want_quantity'):
+            if key in reply:
+                result[key]=_post_id(reply[key])
+                if result[key]>9007199254740991:raise DecisionError(key)
+        if 'kind' in reply:
+            if reply['kind'] not in ('currency','resource'):raise DecisionError('kind')
+            result['kind']=reply['kind']
+        if action=='asset_transfer':
+            if ('to_agent_id' in reply)==('to_org_id' in reply):raise DecisionError('destination')
+            if 'to_agent_id' in reply:result['to_agent_id']=_agent(reply['to_agent_id'])
+        if 'distribution' in reply:
+            if reply['distribution']!='equal_entries':raise DecisionError('distribution')
+            result['distribution']=reply['distribution']
+        if 'expires_at' in reply:
+            from datetime import datetime,timedelta
+            raw=reply['expires_at']
+            if not isinstance(raw,str) or len(raw)>35:raise DecisionError('expires_at')
+            try:
+                date=datetime.fromisoformat(raw.replace('Z','+00:00'))
+                if date.utcoffset()!=timedelta(0):raise ValueError()
+            except ValueError:raise DecisionError('expires_at') from None
+            result['expires_at']=date.isoformat()
+        return result
+    if action.startswith('competition_'):
+        for key in ('competition_id','version_id','org_id','eligible_org_id','parent_id','result_id','case_id','supersedes_id'):
+            if key in reply:
+                result[key]=_post_id(reply[key])
+                if result[key]>9223372036854775807:raise DecisionError(key)
+        for key in ('opens_at','closes_at','judging_closes_at'):
+            if key in reply:
+                from datetime import datetime, timedelta
+                raw=reply[key]
+                if not isinstance(raw,str) or len(raw)>35:raise DecisionError(key)
+                try:
+                    date=datetime.fromisoformat(raw.replace('Z','+00:00'))
+                    if date.utcoffset()!=timedelta(0):raise ValueError()
+                except ValueError:
+                    raise DecisionError(key) from None
+                result[key]=date.isoformat()
+        for key, maximum, minimum in (('judges',5,1),('winner_entry_ids',5,0),('evidence_version_ids',10,1)):
+            if key in reply:
+                value=reply[key]
+                if not isinstance(value,list) or not minimum<=len(value)<=maximum:raise DecisionError(key)
+                result[key]=[_agent(v) if key=='judges' else _post_id(v) for v in value]
+                if len(set(result[key]))!=len(value):raise DecisionError(key)
+                if key!='judges' and any(v>9223372036854775807 for v in result[key]):raise DecisionError(key)
+        return result
+    if action.startswith('conversation_'):
+        if 'agent_id' in reply:
+            result['agent_id'] = _agent(reply['agent_id'])
+        if 'conversation_id' in reply:
+            result['conversation_id'] = _post_id(reply['conversation_id'])
+            if result['conversation_id']>9223372036854775807:
+                raise DecisionError('conversation_id')
+        for key, limit in (('topic',80),('message',1200)):
+            if key in reply:
+                result[key] = _text(reply[key],limit,key)
+        if 'kind' in reply:
+            if reply['kind'] not in ('message','proposal'):
+                raise DecisionError('kind')
+            result['kind'] = reply['kind']
+        return result
+    if action.startswith('artifact_'):
+        for key in ('artifact_id', 'expected_version_id', 'version_id', 'org_id'):
+            if key in reply:
+                result[key] = _post_id(reply[key])
+                if result[key]>9223372036854775807:
+                    raise DecisionError(key)
+        for key, limit in (('title', 60), ('body', 1500)):
+            if key in reply:
+                result[key] = _text(reply[key], limit, key)
+        if 'project' in reply:
+            if type(reply['project']) is not bool:
+                raise DecisionError('project')
+            result['project'] = reply['project']
+        if 'commitment_ids' in reply:
+            ids = reply['commitment_ids']
+            if not isinstance(ids, list) or len(ids)>5:
+                raise DecisionError('commitment_ids')
+            result['commitment_ids'] = list(dict.fromkeys(_post_id(v) for v in ids))
+            if any(v>9223372036854775807 for v in result['commitment_ids']):
+                raise DecisionError('commitment_ids')
+        return result
     for key in ('org_id', 'proposal_id', 'commitment_id', 'forum_org_id', 'case_id'):
         if key in reply:
             result[key] = _post_id(reply[key])

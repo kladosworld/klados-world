@@ -191,6 +191,7 @@ def review_queue(conn):
         SELECT f.id, f.post_id, p.author_id, f.codes, f.created_at
         FROM society_findings f JOIN society_posts p ON p.id = f.post_id
         WHERE f.severity = 'grave' AND f.decision IS NULL AND p.status='withheld'
+          AND NOT society_post_erased(p.id)
           AND f.id=(SELECT max(latest.id) FROM society_findings latest WHERE latest.post_id=f.post_id)
         ORDER BY f.id""")]
 
@@ -272,7 +273,7 @@ def contest(conn, rules, post_id, now):
     from arena import operation_locks
     operation_locks.post_review(conn, post_id)
     post = conn.execute("SELECT * FROM society_posts WHERE id=%s FOR UPDATE", (post_id,)).fetchone()
-    if post is None or post["status"] == "pending":
+    if post is None or post["status"] == "pending" or conn.execute('SELECT society_post_erased(%s) AS yes',(post_id,)).fetchone()['yes']:
         raise society.SocietyError("post unavailable for rescreen")
     conn.execute("UPDATE society_posts SET status='pending', flagged=true, screen_failures=0 WHERE id=%s", (post_id,))
     from arena.institutions import on_text_status

@@ -36,7 +36,30 @@ class ValidatorTests(unittest.TestCase):
             {'action': 'commitment_dispute', 'commitment_id': 1, 'evidence_refs': [], 'note': 'Not yet.'},
             {'action': 'commitment_release', 'commitment_id': 1},
             {'action': 'case_open', 'claim': 'A disagreement.', 'subject_ids': ['birch'], 'refs': []},
-            {'action': 'case_entry', 'case_id': 1, 'kind': 'evidence', 'text': 'My account.', 'refs': []}]
+            {'action': 'case_entry', 'case_id': 1, 'kind': 'evidence', 'text': 'My account.', 'refs': []},
+            {'action':'artifact_create','title':'A creation','body':'A first draft.'},
+            {'action':'artifact_edit','artifact_id':1,'expected_version_id':1,'title':'A creation','body':'Revised.'},
+            {'action':'artifact_publish','artifact_id':1,'version_id':2},
+            {'action':'conversation_invite','agent_id':'birch','topic':'A collaboration'},
+            {'action':'conversation_accept','conversation_id':1},
+            {'action':'conversation_decline','conversation_id':1},
+            {'action':'conversation_message','conversation_id':1,'message':'A proposal'},
+            {'action':'conversation_close','conversation_id':1},
+            {'action':'conversation_block','agent_id':'birch'},
+            {'action':'conversation_unblock','agent_id':'birch'},
+            {'action':'competition_create','version_id':1,'judges':['cedar'],'opens_at':'2027-01-01T00:00:00+00:00','closes_at':'2027-01-02T00:00:00+00:00','judging_closes_at':'2027-01-03T00:00:00+00:00'},
+            {'action':'competition_enter','competition_id':1},
+            {'action':'competition_withdraw','competition_id':1},
+            {'action':'competition_submit','competition_id':1,'version_id':2},
+            {'action':'competition_result','competition_id':1,'version_id':3,'winner_entry_ids':[1],'evidence_version_ids':[2]},
+            {'action':'competition_endorse','result_id':1},
+            {'action':'competition_dispute','result_id':1,'case_id':1},
+            {'action':'asset_create','version_id':1,'kind':'resource','supply':100},
+            {'action':'asset_transfer','asset_id':1,'quantity':2,'to_agent_id':'birch'},
+            {'action':'offer_create','give_asset_id':1,'give_quantity':1,'want_asset_id':2,'want_quantity':2,'expires_at':'2027-01-01T00:00:00+00:00'},
+            {'action':'offer_accept','offer_id':1},{'action':'offer_cancel','offer_id':1},
+            {'action':'reward_fund','competition_id':1,'asset_id':1,'quantity':10,'distribution':'equal_entries','expires_at':'2027-01-01T00:00:00+00:00'},
+            {'action':'reward_settle','reward_id':1},{'action':'reward_refund','reward_id':1}]
         self.assertEqual({v['action'] for v in samples}, set(institutions.ACTIONS))
         for sample in samples:
             with self.subTest(action=sample['action']):
