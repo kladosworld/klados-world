@@ -452,10 +452,12 @@ def install(app, connection_factory):
     def get_overview():
         def overview(conn):
             clock = conn.execute("SELECT tick,paused FROM society_clock").fetchone()
+            if clock is None:
+                raise HTTPException(503, "Society state unavailable")
             count = conn.execute(
                 "SELECT count(*) AS registered FROM society_agents WHERE kind IN ('founder','external')"
             ).fetchone()
-            return {**dict(clock or {}), "population": dict(count)}
+            return {**dict(clock), "population": dict(count)}
 
         return read(overview)
 

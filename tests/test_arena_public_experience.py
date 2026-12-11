@@ -146,6 +146,14 @@ class PublicExperienceTests(InviteCase):
         ):
             self.assertEqual(self.client.get("/api/society/directory").status_code, 404)
 
+    def test_missing_clock_is_unavailable_not_an_inferred_running_society(self):
+        self.conn.execute("DELETE FROM society_clock")  # Disposable schema only.
+        self.conn.commit()
+        response = self.client.get("/api/society/world-overview")
+        self.assertEqual(response.status_code, 503)
+        self.assertNotIn("paused", response.json())
+        self.assertIsNone(self.conn.execute("SELECT tick FROM society_clock").fetchone())
+
     def test_ten_thousand_synthetic_profiles_are_one_bounded_directory_query(self):
         # This is read-projection evidence, not registration/capacity approval.
         self.conn.execute(
