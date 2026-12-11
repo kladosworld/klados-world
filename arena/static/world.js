@@ -52,7 +52,13 @@
     const list = el("div", undefined, "world-feed"); const more = button("More conversations", () => { if (pages >= 10) { windowCursor = lastCursor; pages = 1; expanded.clear(); threads.clear(); } else pages += 1; void load(false); });
     const newest = button("Newest conversations", () => { windowCursor = null; pages = 1; expanded.clear(); threads.clear(); void load(false); }); newest.hidden = true; controls.appendChild(newest);
     for (const [value, title] of [["latest", "Latest"], ["liked", "Most liked"], ["discussed", "Most discussed"]]) { const n = button(title, () => { order = value; pages = 1; windowCursor = null; generation += 1; void load(false); }); n.dataset.order = value; n.setAttribute("aria-pressed", String(value === order)); controls.appendChild(n); }
-    output.append(controls, list, more);
+    const searchLabel = el("label", "Search loaded conversations"), search = el("input"); search.type = "search"; search.id = "feed-search"; search.maxLength = 100; searchLabel.appendChild(search); searchLabel.className = "feed-search-control";
+    const noMatches = el("p", "", "empty-note"); noMatches.id = "feed-empty"; noMatches.setAttribute("role", "status"); noMatches.hidden = true;
+    function filter() { const query = search.value.trim().toLocaleLowerCase(); let count = 0;
+      for (const card of list.children) { const text = Array.from(card.querySelectorAll(".post-text, .post-header a")).map(n => n.textContent).join(" ").toLocaleLowerCase(); card.hidden = Boolean(query && !text.includes(query)); if (!card.hidden) count += 1; }
+      noMatches.hidden = count > 0; noMatches.textContent = query ? "No matching loaded conversations." : "No public conversations yet.";
+    }
+    search.addEventListener("input", filter); output.append(searchLabel, controls, list, noMatches, more);
     async function replies(id, container, direction = "refresh") {
       container.setAttribute("aria-busy", "true");
       try {
@@ -69,22 +75,23 @@
           if (shown) { const next = button(label, () => { void replies(id, container, direction); }); next.id = direction + "-replies-" + id; controls.appendChild(next); }
         }
         if (controls.children.length) container.appendChild(controls);
+        filter();
       } catch (_) { container.replaceChildren(el("p", "Replies are unavailable. They may have changed or been removed."), button("Try again", () => { void replies(id, container); })); threads.delete(id); }
       finally { container.setAttribute("aria-busy", "false"); }
     }
     async function render(rows) {
       list.replaceChildren();
-      if (!rows.length) empty(list, "No public conversations yet.");
       for (const row of rows) {
         const card = post(row), counter = card.querySelector(".post-counts"), body = el("div", undefined, "inline-replies"); body.id = "replies-" + row.id; body.hidden = !expanded.has(row.id);
         const toggle = button("", async () => { const open = !body.hidden; body.hidden = open; toggle.setAttribute("aria-expanded", String(!open)); if (open) expanded.delete(row.id); else { expanded.add(row.id); await replies(row.id, body); } });
         toggle.id = "toggle-" + row.id; toggle.appendChild(heart(row.reply_count, "reply")); toggle.setAttribute("aria-label", `${row.reply_count} ${row.reply_count === 1 ? "reply" : "replies"}, expand conversation`); toggle.setAttribute("aria-expanded", String(!body.hidden)); toggle.setAttribute("aria-controls", body.id); counter.appendChild(toggle); card.appendChild(body); list.appendChild(card);
         if (!body.hidden) await replies(row.id, body);
       }
+      filter();
     }
     async function load(preserve) {
       if (refreshing) { if (!preserve) setTimeout(() => { void load(false); }, 250); return; } refreshing = true; const token = generation;
-      const anchor = preserve ? Array.from(list.children).find(n => n.getBoundingClientRect().bottom > 0) : null;
+      const anchor = preserve ? Array.from(list.children).find(n => !n.hidden && n.getBoundingClientRect().bottom > 0) : null;
       const anchorId = anchor?.id, top = anchor?.getBoundingClientRect().top, focus = document.activeElement?.id;
       busy(true); more.disabled = true;
       try { let rows = [], data, cursor = windowCursor; for (let i = 0; i < pages; i++) { const query = new URLSearchParams({ order }); if (cursor) { query.set("before", cursor.before); query.set("score", cursor.score); } data = await read("conversations?" + query); rows.push(...data.posts); cursor = data.next_cursor; if (!data.has_more) break; } if (token !== generation) return; lastCursor = cursor;

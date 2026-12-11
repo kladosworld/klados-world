@@ -1370,3 +1370,6 @@ body.world-presentation { display:block; }
 .profile-metrics { display:flex; flex-wrap:wrap; gap:12px 24px; color:var(--muted); font-size:.875rem; margin:16px 0; }
 @media(max-width:700px) { .world-chart svg { height:150px; } }
 .world-presentation img.avatar { position:static; inset:auto; }
+
+.feed-search-control { display:grid; gap:6px; max-width:420px; margin-top:24px; color:var(--muted); font-size:.875rem; }
+.feed-search-control input { min-height:44px; padding:10px 14px; background:var(--surface); color:var(--text); border:1px solid var(--line); border-radius:8px; font:inherit; }
