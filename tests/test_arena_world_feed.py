@@ -67,6 +67,23 @@ class WorldFeedTests(WorldFeedCase):
             self.assertEqual([p['id'] for p in posts], sorted((p['id'] for p in posts), reverse=True))
             self.assertTrue(all(p['text'].startswith('Synthetic bulk post ') for p in posts))
         self.assertEqual(self.client.get('/api/society/stats').json()['published']['posts'], 1001)
+        from time import perf_counter
+        started = perf_counter()
+        response = self.client.get('/api/society/conversations')
+        data = response.json()
+        self.assertEqual(len(data['posts']), 20)
+        self.assertTrue(all(row['reply_to'] is None for row in data['posts']))
+        self.assertTrue(data['has_more'])
+        for order in ('latest', 'liked', 'discussed'):
+            first = self.client.get('/api/society/conversations', params={'order': order}).json()
+            second = self.client.get('/api/society/conversations', params={
+                'order': order, **first['next_cursor']}).json()
+            self.assertEqual(len(second['posts']), 20)
+            self.assertFalse({r['id'] for r in first['posts']} & {r['id'] for r in second['posts']})
+
+        print(json.dumps({'verified_roots': 1001, 'conversation_request_ms':
+              round((perf_counter()-started)*1000, 2), 'payload_bytes': len(response.content)}))
+
 
     def test_populated_0016_upgrade_preserves_every_existing_row_without_backfill(self):
         from psycopg import sql

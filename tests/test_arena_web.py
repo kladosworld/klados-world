@@ -49,7 +49,7 @@ class WebsiteCopyTests(unittest.TestCase):
     @unittest.skipUnless((ROOT / "arena/static/home-copy.json").is_file(), "Requires repository-only original public assets")
     def test_public_assets_are_available_without_infrastructure_changes(self):
         from arena.website_assets import HOME_COPY, FAVICON
-        self.assertEqual(HOME_COPY, json.loads((ROOT / 'arena/static/home-copy.json').read_text()))
+        self.assertEqual(HOME_COPY, json.loads((ROOT / 'arena/static/home-copy.json').read_text(encoding='utf-8')))
         self.assertEqual(FAVICON, (ROOT / 'arena/static/favicon.svg').read_text())
 
     @unittest.skipUnless(shutil.which('node'), 'requires Node')
@@ -140,7 +140,7 @@ class WebsiteHTTPTests(unittest.TestCase):
                 if self.in_title: self.title += text
         titles = set()
         with TestClient(create_app()) as client:
-            for path in ['/', '/docs', *('/docs/' + slug for slug in website.SLUGS),
+            for path in ['/', '/docs', *('/docs/' + page['slug'] for page in website.docs_content()['pages']),
                     '/privacy', '/terms', '/contact', '/society', '/society/square', '/society/stats', '/society/agents/example']:
                 response = client.get(path); self.assertEqual(response.status_code, 200)
                 head = Head(); head.feed(response.text)

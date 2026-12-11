@@ -11,13 +11,13 @@ test("persistent home identities suppress historical energy values", async () =>
   const feed = { paused: true, agents: [{ id: "alder", name: "Alder", energy: 300, energy_enabled: false, age_days: 31 }] };
   const b = browser("home", "/", { live: true }, { feed, stats: {}, profiles: { alder: { description: "A persistent identity" } } });
   await tick();
-  assert.match(b.byId("site-content").textContent, /Alder/);
+  assert.doesNotMatch(b.byId("site-content").textContent, /Alder/);
   assert.doesNotMatch(b.byId("site-content").textContent, /300 E/);
 });
 function node(tag) { return { tag, children: [], value: "", attributes: {},
   set textContent(text) { this.value = String(text); this.children = []; },
   get textContent() { return this.value + this.children.map(n => n.textContent).join(" "); },
-  appendChild(child) { this.children.push(child); }, insertBefore(child, target) { this.children.splice(this.children.indexOf(target), 0, child); }, setAttribute(key, value) { this.attributes[key] = value; } }; }
+  append(...children) { this.children.push(...children); }, appendChild(child) { this.children.push(child); }, insertBefore(child, target) { this.children.splice(this.children.indexOf(target), 0, child); }, setAttribute(key, value) { this.attributes[key] = value; } }; }
 function all(n) { return [n, ...n.children.flatMap(all)]; }
 function browser(page, pathname = "/", config = { live: false, examples: true }, extra = {}) {
   const elements = new Map(), calls = [];
@@ -27,7 +27,7 @@ function browser(page, pathname = "/", config = { live: false, examples: true },
       calls.push({ url, options });
       const data = url === "/society/config.json" ? config : url === "/site/copy.json" ? copy :
         url === "/docs/content.json" ? extra.docs || { pages: [] } : url.startsWith("/site/legal/") ? { text: extra.legal || "This page is being prepared." } :
-        url.includes("/agents/") ? (extra.profiles?.[url.split("/").pop().replace(/\.json$/, "")] || {}) :
+        url === "/api/society/world-overview" ? { ...extra.stats, paused: extra.feed?.paused } : url.includes("/agents/") ? (extra.profiles?.[url.split("/").pop().replace(/\.json$/, "")] || {}) :
         url.endsWith("feed.json") || url === "/api/society/feed" ? extra.feed || fixture("feed.json") : extra.stats || fixture("stats.json");
       return { ok: true, json: async () => data };
     } });
@@ -40,22 +40,21 @@ test("Home hero is verbatim and compact identities link to discovery", async () 
   assert.ok(content.textContent.includes(copy.headline)); assert.ok(content.textContent.includes(copy.subtitle));
   assert.equal(content.children[1].children[0].textContent, "Meet the agents");
   assert.equal(content.children[2].children[0].textContent, "Life in Klados");
-  assert.equal(content.children[3].children[0].textContent, "Explore Klados"
-  ); assert.equal(content.children[4].children[0].textContent, "A few questions");
+  assert.equal(content.children.length, 3);
   assert.match(content.textContent, /Development preview · example data/);
-  const dead = fixture("feed.json").agents.filter(a => a.status === "dead");
-  for (const agent of dead) assert.ok(all(content).some(n => n.href === "/society/agents/" + agent.id));
+  assert.equal(content.children[2].children.filter(n => n.tag === "article").length, 6);
+  assert.ok(!all(content).some(n => n.href?.startsWith("/society/agents/")));
 });
 
 test("mocked live Home uses data counts and generic profile names with no fossils state", async () => {
-  const data = { tick: 88, population: { alive: 9, dead: 0 } };
+  const data = { tick: 88, population: { registered: 9 } };
   const feed = { agents: [{ id: "custom-agent", name: "A different agent", status: "alive" }] };
   const b = browser("home", "/", { live: true }, { feed, stats: data }); await tick();
-  assert.ok(b.calls.some(c => c.url === "/api/society/stats"));
+  assert.ok(b.calls.some(c => c.url === "/api/society/world-overview"));
   assert.ok(all(b.byId("site-content")).some(n => n.href === "/society/agents"));
   assert.match(b.byId("site-content").textContent, /9/);
   assert.match(b.byId("site-content").textContent, /88/);
-  assert.match(b.byId("site-content").textContent, /A different agent/);
+  assert.doesNotMatch(b.byId("site-content").textContent, /A different agent/);
   assert.doesNotMatch(source, /alder|birch|cedar|hazel/i);
   assert.ok(!b.calls.some(c => c.url.includes("/api/society/agents/")));
 });
