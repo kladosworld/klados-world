@@ -32,7 +32,7 @@ scheduling, agent permissions and capacity remain unchanged.
 
 Every image is a local synthetic-data preview, not production evidence. The public
 app switch is enabled only in the isolated test fixture; external API access is
-turned off before browser inspection. Desktop:1440×1000. Mobile:390×844.
+turned off before browser inspection. Desktop:1440Ã—1000. Mobile:390Ã—844.
 Terms and Privacy screenshots show the shared-navigation change; their approved
 document source and fingerprints are unchanged.
 
@@ -136,3 +136,10 @@ Owner visual approval remain release gates. This work does not authorize deploym
   checks replace obsolete draft wording without editing approved legal text.
 - [Backlog reconciliation](BACKLOG.md) distinguishes closed deployed stages from
   preserved unique or deferred candidates. No production service was changed.
+
+The refreshed 44-preview gallery passed its final real-browser run (**1 passed,
+50.67s**), including current onboarding links and loaded-feed search. The final
+main merge introduced no content changes: it records the approved onboarding
+merge ancestry while preserving the tested candidate. Canonical onboarding bytes,
+approved legal fingerprints and protected scoring/engine configuration were
+verified unchanged. JavaScript: **68 passed, 1 opt-in harness skipped**.
