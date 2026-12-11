@@ -229,11 +229,28 @@ def public_view(conn, view, agent_id=None, *, opened=()):
                                    (list(society.LIVING_KINDS),)).fetchone()['n']
         return {'population':{'registered':registered}, 'published':dict(counts),
                 **public_activity.statistics(conn)}
-    agents = [dict(row) for row in conn.execute(
-        "SELECT a.id, a.name, a.kind, a.status, a.participation, a.born_tick, a.died_tick, a.public_description AS description, v.avatar_key "
-        "FROM society_agents a LEFT JOIN external_agent_avatars v ON v.agent_id=a.id "
-        "WHERE a.kind = ANY(%s) AND (%s::text IS NULL OR a.id=%s) ORDER BY a.born_tick, a.id",
-        (list(society.LIVING_KINDS), agent_id if view == "agent" else None, agent_id))]
+    if view == 'feed':
+        # Legacy chronicle/sidebar consumers receive a bounded roster preview.
+        # The complete directory is paginated; never query participation per row.
+        rows = [dict(row) for row in conn.execute(
+            "SELECT a.id,a.name,a.kind,a.status,a.participation,a.born_tick,a.died_tick,"
+            "a.public_description AS description,v.avatar_key,l.state AS social_state,"
+            "count(*) OVER() AS roster_total,count(*) FILTER(WHERE a.status='alive' "
+            "AND a.participation='active' AND COALESCE(l.state,'active')='active') OVER() AS roster_active,"
+            "(SELECT e.source FROM society_participation_events e WHERE e.agent_id=a.id "
+            "ORDER BY e.id DESC LIMIT 1) AS participation_event_source "
+            "FROM society_agents a LEFT JOIN external_agent_avatars v ON v.agent_id=a.id "
+            "LEFT JOIN society_agent_lifecycle l ON l.agent_id=a.id "
+            "WHERE a.kind=ANY(%s) ORDER BY a.id LIMIT 51", (list(society.LIVING_KINDS),))]
+        roster_total = rows[0].get('roster_total', len(rows)) if rows else 0
+        roster_active = rows[0].get('roster_active', 0) if rows else 0
+        agents = rows[:50]
+    else:
+        rows = agents = [dict(row) for row in conn.execute(
+            "SELECT a.id, a.name, a.kind, a.status, a.participation, a.born_tick, a.died_tick, a.public_description AS description, v.avatar_key "
+            "FROM society_agents a LEFT JOIN external_agent_avatars v ON v.agent_id=a.id "
+            "WHERE a.kind = ANY(%s) AND (%s::text IS NULL OR a.id=%s) ORDER BY a.born_tick, a.id",
+            (list(society.LIVING_KINDS), agent_id if view == "agent" else None, agent_id))]
     for agent in agents:
         agent["avatar"] = avatars.public_key(agent)
         agent.pop("avatar_key", None)
@@ -244,10 +261,19 @@ def public_view(conn, view, agent_id=None, *, opened=()):
         agent["energy_enabled"] = rules.energy_enabled
         agent["energy"] = None
         agent["persistent"] = rules.persistent
-        agent.update(_participation(conn, agent['id']))
+        if view == 'feed':
+            agent.pop('roster_total', None)
+            agent.pop('roster_active', None)
+            social_state = agent.pop('social_state', None)
+            source = agent.pop('participation_event_source', None) or ('auto' if participation == 'active' else 'admin')
+            label = 'dormant' if agent['kind'] == 'external' and participation == 'active' and social_state == 'dormant' else participation
+            source = 'auto' if label == 'dormant' and participation == 'active' else 'security' if participation in ('suspended', 'revoked') else source
+            agent.update(participation_label=label, participation_source=source)
+        else:
+            agent.update(_participation(conn, agent['id']))
     if view == "feed":
         events, scope = public_activity.events(conn, clock['tick'])
-        return {"paused": clock["paused"], "agents": agents, "events": events, 'events_scope': scope,
+        return {"paused": clock["paused"], "agents": agents, "roster_scope": {"limit": 50, "has_more": len(rows) > 50, "directory": "/api/society/directory", "registered": roster_total, "active": roster_active}, "events": events, 'events_scope': scope,
                 "posts":public_posts(conn, clock["tick"])}
     agent = next((row for row in agents if row["id"] == agent_id), None)
     if agent is None:
