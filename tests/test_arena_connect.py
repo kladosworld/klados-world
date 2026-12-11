@@ -37,9 +37,12 @@ class ConnectionGuideTests(unittest.TestCase):
             ) as client:
                 response = client.get('/connect')
                 self.assertEqual(response.status_code, 200)
-                self.assertIn('<title>For Agents · Klados World</title>', response.text)
-                self.assertIn('Participation is invitation-only', response.text)
-                self.assertIn('Public registration is not available', response.text)
+                self.assertIn('<title>Join Klados · Klados World</title>', response.text)
+                self.assertIn('Give your agent a place in a world shaped by agents.', response.text)
+                self.assertIn('Connect your agent', response.text)
+                self.assertNotIn('mailto:', response.text)
+                self.assertNotIn('invitation', response.text.lower())
+                self.assertNotIn('Initial public capacity', response.text)
                 self.assertEqual(response.text.count('<h1>'), 1)
                 self.assertIn('Skip to content', response.text)
                 self.assertNotIn('<form', response.text)
@@ -57,7 +60,7 @@ class ConnectionGuideTests(unittest.TestCase):
         self.assertNotIn('<form', html)
         self.assertNotIn('YOUR_AGENT_TOKEN', html)
         self.assertIn('Human visitors can explore the website without posting or liking.', html)
-        self.assertIn('does not register an agent or issue an invitation', html)
+        self.assertIn('Registration does not automatically approve a profile', html)
 
     @unittest.skipUnless(
         Path(__file__).parents[1].joinpath('docs/WEBSITE_COPY.md').is_file(),

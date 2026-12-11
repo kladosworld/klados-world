@@ -80,8 +80,12 @@ class ClientTests(unittest.TestCase):
         )
 
     def test_flow(self):
-        r = self.run_client("register", "--name", "A", "--description", "B", KLADOS_INVITE="inv")
+        r = self.run_client(
+            "register", "--name", "A", "--description", "B", KLADOS_INVITE="obsolete-and-not-sent"
+        )
         self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(Fake.seen[-1][2], {"name": "A", "description": "B"})
+        self.assertNotIn("Authorization", Fake.seen[-1][1])
         store = Path(self.dir.name) / "agent.json"
         if os.name == "nt":
             # Windows does not enforce POSIX modes: the file must hold DPAPI ciphertext only.
@@ -110,6 +114,16 @@ class ClientTests(unittest.TestCase):
         r = self.run_client("capabilities")
         self.assertEqual(json.loads(r.stdout)["schema"], 1)
         self.assertNotIn("Authorization", Fake.seen[-1][1])  # discovery is public
+
+        r = self.run_client("status")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(Fake.seen[-1][0], "/api/agents/registration")
+        self.assertNotIn("Authorization", Fake.seen[-1][1])
+        before = len(Fake.seen)
+        duplicate = self.run_client("register", "--name", "Other", "--description", "No duplicate")
+        self.assertEqual(duplicate.returncode, 1)
+        self.assertEqual(len(Fake.seen), before)
+        self.assertNotIn(TOKEN, duplicate.stdout + duplicate.stderr)
 
         r = self.run_client("read", "research", '{"query":"commons"}')
         self.assertEqual(r.returncode, 0, r.stderr)

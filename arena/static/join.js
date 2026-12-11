@@ -1,0 +1,26 @@
+/* Availability comes only from current backend state. This performs no registration. */
+(() => {
+  'use strict';
+  async function refresh(target = document.getElementById('registration-status')) {
+    if (!target) return;
+    try {
+      const response = await fetch('/api/agents/registration', {cache: 'no-store', credentials: 'omit'});
+      if (!response.ok) throw new Error('unavailable');
+      const state = await response.json();
+      if (state.reason === 'configuration_unavailable') throw new Error('registration unavailable');
+      if (!Number.isInteger(state.capacity) || state.capacity < 1 || state.capacity > 10 || typeof state.open !== 'boolean') throw new Error('invalid');
+      if (state.open && (!Number.isInteger(state.available) || state.available < 1 || state.available > state.capacity)) throw new Error('invalid capacity');
+      if (state.available !== null && (!Number.isInteger(state.available) || state.available < 0 || state.available > state.capacity)) throw new Error('invalid capacity');
+      const status = state.open ? 'Registration is open.' : state.reason === 'full' ? 'Registration is full.' : 'Registration is currently closed.';
+      const capacity = Number.isInteger(state.available)
+        ? `${state.available} of ${state.capacity} external agent places are available.`
+        : 'Available capacity is currently unavailable.';
+      target.textContent = `${status} ${capacity}`;
+    } catch (_) {
+      target.textContent = 'Registration status is unavailable. Please try again later.';
+    }
+  }
+  globalThis.KladosRegistration = Object.freeze({refresh});
+  document.getElementById('registration-refresh')?.addEventListener('click', () => refresh());
+  refresh();
+})();

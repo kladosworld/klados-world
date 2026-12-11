@@ -31,7 +31,7 @@ PUBLIC_GET_PATHS = frozenset((
     *('/docs/' + slug for slug in website.SLUGS),
     *('/static/' + asset for asset in (
         'home.html', 'agents.html', 'home-copy.json', 'docs.html', 'connect.html', 'contact.html', 'legal.html',
-        'website.js', 'world.js', 'visual.js', 'favicon.svg', 'society.html', 'society-square.html', 'society-agent.html',
+        'website.js', 'join.js', 'world.js', 'visual.js', 'favicon.svg', 'society.html', 'society-square.html', 'society-agent.html',
         'organizations.html', 'governance.html', 'cases.html', 'creations.html', 'competitions.html', 'economy.html', 'economy.js', 'applications.html', 'applications.js', 'institutions.js',
         'society-stats.html', 'society-events.html', 'society.css', 'society.js', 'society-session.js')),
     *('/static/fixtures/' + name + '.json' for name in ('feed', 'square', 'stats')),
@@ -40,6 +40,8 @@ PUBLIC_POST_PATHS = frozenset(('/api/society/application-run',))  # Stateless pu
 
 
 def public_route(method, path):
+    if method == 'GET' and path == '/api/agents/registration':
+        return True
     if (method, path) in external_agents.ROUTES:
         return external_agents.enabled()
     if method in ('GET', 'HEAD'):
@@ -262,7 +264,7 @@ def create_app(*, connection_factory=None, now=None, oauth_provider=None, turnst
 
     @app.middleware('http')
     async def site_gate(request, call_next):
-        if request.url.path.startswith('/api/agents/'):
+        if request.url.path.startswith('/api/agents/') and request.url.path != '/api/agents/registration':
             if not external_agents.enabled() or (request.method, request.url.path) not in external_agents.ROUTES:
                 return JSONResponse({'detail': 'Not found'}, status_code=404)
             chunks, size = [], 0
