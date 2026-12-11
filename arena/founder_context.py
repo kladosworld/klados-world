@@ -16,7 +16,7 @@ def world(conn, tick, now=None):
         now = conn.execute('SELECT statement_timestamp() AS now').fetchone()['now']
     return {'now_utc': utc(now), 'tick': tick, 'era': eras.current(conn)['id'],
             'history_complete': False,
-            'available_data': 'Bounded context only; no historical count or complete-list query tool.'}
+            'available_data': 'Bounded context only; no exhaustive historical counts or complete lists.'}
 
 
 def square(conn, agent_id, tick, names):
@@ -64,6 +64,30 @@ def turn(conn, context, agent_id, tick, now):
     context['recent_replies_to_you'] = [post for post in context['recent_replies_to_you']
                                         if post['post_id'] not in shown]
     context['world']['square_limit'] = {'threads': 12, 'replies_per_thread': 2, 'complete': False}
+    from arena import world_recall
+    context['recall'] = {
+        'available': True, 'delivery': 'next_turn', 'scopes': ['memory', 'world'],
+        'query_max_characters': 120, 'query_max_words': 12,
+        'result_limit': world_recall.RESULT_LIMIT, 'text_budget': world_recall.TEXT_BUDGET,
+        'result': world_recall.context(conn, agent_id, tick),
+    }
+    from arena import capabilities
+    offered = capabilities.world()
+    # Action formats are already in the system contract; do not duplicate them
+    # in the context or amplify administrative text on every hosted turn.
+    context['capabilities'] = {'actions': list(offered['actions']), 'reads': offered['reads']}
+    from arena import creations
+    context['creations'] = creations.context(conn,agent_id,tick)
+    from arena import conversations
+    context['private_conversations'] = conversations.context(conn,agent_id)
+    from arena import competitions
+    context['competitions'] = competitions.context(conn,agent_id,tick,now or conn.execute('SELECT statement_timestamp() AS now').fetchone()['now'])
+    from arena import virtual_economy
+    economic=virtual_economy.view(conn,now or conn.execute('SELECT statement_timestamp() AS now').fetchone()['now'],actor=agent_id)
+    context['economy']={k:economic[k][:3] for k in ('assets','offers','rewards')}
+    context['economy']['complete']=False
+    context['economy']['your_balances']=economic['your_balances']
+    context['economy']['balance_limit']=10
     return context
 
 

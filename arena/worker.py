@@ -215,7 +215,11 @@ class Worker:
         origin = ("live" if isinstance(provider, gateway_module.OpenRouterProvider) else
                   "mock" if isinstance(provider, MockProvider) else None)
         if settings is not None:
-            founder_batch.save(self.conn, agent_id, tick, decision, settings, result.charged_microusd, origin)
+            recalled = context.get('recall', {}).get('result')
+            counts = ({'scope':recalled['request']['scope'], 'results':len(recalled['items']),
+                       'status':recalled['status']} if recalled is not None else None)
+            founder_batch.save(self.conn, agent_id, tick, decision, settings, result.charged_microusd, origin,
+                               recall=counts)
             self.conn.commit()  # Durable decision; a restart never needs to ask the model again.
             outcome = founder_batch.execute(self.conn, self.rules, agent_id, tick, self.now())
             self.conn.commit()

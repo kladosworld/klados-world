@@ -60,10 +60,13 @@ def check(conn, rules, agent_id, action, now, *, limits=None):
                     WHERE actor_id=%s AND action_key IS NOT NULL
                 UNION ALL SELECT action_key,created_at FROM society_case_entries
                     WHERE actor_id=%s AND action_key IS NOT NULL
+                UNION ALL SELECT action_key,created_at FROM society_artifact_actions WHERE actor_id=%s
+                UNION ALL SELECT action_key,created_at FROM society_competition_actions WHERE actor_id=%s
+                UNION ALL SELECT action_key,created_at FROM society_virtual_actions WHERE actor_id=%s
                 ) actions GROUP BY action_key HAVING min(created_at)>%s
                 ORDER BY created_at DESC OFFSET %s LIMIT 1'''
         params = (agent_id, cutoff, limit - 1) if action == 'vote' else (
-            agent_id, agent_id, agent_id, agent_id, agent_id, cutoff, limit - 1)
+            agent_id, agent_id, agent_id, agent_id, agent_id, agent_id, agent_id, agent_id, cutoff, limit - 1)
         row = conn.execute(query, params).fetchone()
     else:
         query = """SELECT created_at FROM society_posts WHERE author_id=%s AND created_at>%s

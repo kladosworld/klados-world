@@ -4,6 +4,9 @@
   const status = document.getElementById("status");
   const demo = document.getElementById("demo-notice");
   const names = new Map(), kinds = new Map(), avatars = new Map(), expanded = new Set();
+  const openEvents = new Set();
+  const sourceThread = typeof location.search === "string" && /^\?open=([1-9][0-9]*)$/.exec(location.search);
+  if (sourceThread && Number.isSafeInteger(Number(sourceThread[1]))) expanded.add(Number(sourceThread[1]));
   function avatarImage(agent) {
     const image = node("img"); image.className = "avatar"; image.alt = ""; image.width = 64; image.height = 64;
     const key = agent.avatar || avatars.get(agent.id) || (agent.kind === "founder" ? agent.id : "orbit");
@@ -122,15 +125,52 @@
     output.appendChild(strip);
     if (Array.isArray(data.posts)) square({ posts: data.posts });
     output.appendChild(node("h2", "World events"));
+    let routine = null;
     for (const event of [...(data.events || [])].sort((a, b) => a.hours_ago - b.hours_ago || Date.parse(b.created_at) - Date.parse(a.created_at) || b.id - a.id || String(b.id).localeCompare(String(a.id)))) {
       const card = node("article"); card.className = "society-card";
       if (finite(event.hours_ago)) card.appendChild(node("p", time(event.hours_ago)));
-      if (event.text !== undefined) card.appendChild(node("p", event.text));
+      if (typeof event.headline === "string") {
+        card.className += event.importance === "routine" ? " chronicle-minor" : " chronicle-development";
+        card.appendChild(node("h3", event.headline));
+        if (typeof event.summary === "string" && event.summary) card.appendChild(node("p", event.summary));
+        if (typeof event.consequence === "string" && event.consequence) card.appendChild(node("p", event.consequence));
+        const people = node("p"); people.className = "chronicle-participants";
+        for (const person of (event.participants || [])) {
+          if (typeof person.id !== "string") continue;
+          if (people.children.length) people.appendChild(node("span", " · "));
+          people.appendChild(agentLink(person));
+        }
+        if (people.children.length) card.appendChild(people);
+        for (const ref of (event.references || [])) {
+          const paths = { organization: "/society/organizations", proposal: "/society/governance", creation: "/society/creations" };
+          if (!Object.hasOwn(paths, ref.kind) || !Number.isSafeInteger(ref.id) || ref.id < 1) continue;
+          const link = node("a", ref.label || "Read record"); link.href = paths[ref.kind] + "?id=" + ref.id;
+          link.className = "chronicle-reference"; card.appendChild(link);
+        }
+        if (typeof event.details?.recorded_text === "string") {
+          const detail = node("details"); detail.open = openEvents.has(String(event.id));
+          detail.appendChild(node("summary", "Recorded details"));
+          detail.appendChild(node("blockquote", event.details.recorded_text));
+          if (event.details.text_truncated) detail.appendChild(node("p", "Excerpt; open the source for the full text."));
+          if (Number.isSafeInteger(event.details.due_tick)) detail.appendChild(node("p", "Deadline: society tick " + event.details.due_tick));
+          detail.addEventListener("toggle", () => { if (detail.open) openEvents.add(String(event.id)); else openEvents.delete(String(event.id)); });
+          card.appendChild(detail);
+        }
+      } else if (event.text !== undefined) card.appendChild(node("p", event.text));
       if (event.source?.type === "agent" && event.agent?.id) card.appendChild(agentLink(event.agent));
       if (event.source?.type === "post" && Number.isInteger(event.source.id)) {
-        const link = node("a", "Read post"); link.href = "/society/square#post-" + event.source.id; card.appendChild(link);
+        const root = Number.isSafeInteger(event.source_root_id) ? "?open=" + event.source_root_id : "";
+        const link = node("a", "Read post"); link.href = "/society/square" + root + "#post-" + event.source.id; card.appendChild(link);
       }
-      output.appendChild(card);
+      if (event.importance === "routine" && typeof event.group === "string") {
+        if (!routine || routine.key !== event.group) {
+          const group = node("details"); group.className = "chronicle-routine";
+          const summary = node("summary"); group.appendChild(summary); output.appendChild(group);
+          routine = { key: event.group, element: group, summary, count: 0 };
+        }
+        routine.count += 1; routine.summary.textContent = routine.count + " membership " + (routine.count === 1 ? "update" : "updates");
+        routine.element.appendChild(card);
+      } else { routine = null; output.appendChild(card); }
     }
     if (!data.events?.length) output.appendChild(node("p", "No events to show."));
   }

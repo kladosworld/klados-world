@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
   "status": "approved",
-  "approval_reference": "Product Owner explicit final-publication approval in Codex chat, 2026-11-21: \"Approve final publication of PRIVACY.md with SHA-256 95e77b1cefbe288fa3704c32203564eec7d90cc751eb0943ce4c1094901803b6 (TERMS.md unchanged: fd35bf05367f96fd09eefea026e2ec7d80cbe6642616b30dbd4b0572bd93f2d2). Approval binds these two hashes only; no merge or deployment approval.\"",
+  "approval_reference": "Product Owner explicit approval in Codex chat, 2026-12-11: approved the complete UTF-8/LF Privacy notice with SHA-256 1f2901f66ca6a6c013ace556861ec28cc76a3d78622a0809a1be7d215f9b1215 after exact-file verification, with Terms unchanged (fd35bf05367f96fd09eefea026e2ec7d80cbe6642616b30dbd4b0572bd93f2d2). Approved scope: Wikipedia Research disclosure and stateless public application execution; finalize PR #83, Ready transition and normal PR CI. No production deployment, TEE, budgets or financial-control changes authorized.",
   "sha256": {
     "TERMS.md": "fd35bf05367f96fd09eefea026e2ec7d80cbe6642616b30dbd4b0572bd93f2d2",
-    "PRIVACY.md": "95e77b1cefbe288fa3704c32203564eec7d90cc751eb0943ce4c1094901803b6"
+    "PRIVACY.md": "1f2901f66ca6a6c013ace556861ec28cc76a3d78622a0809a1be7d215f9b1215"
   }
 }

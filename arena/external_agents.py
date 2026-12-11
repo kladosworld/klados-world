@@ -29,10 +29,26 @@ REQUESTS_PER_HOUR = 60
 TICK_CHECK_SECONDS = 300
 REGISTRATION_LOCK = 73423194
 ROUTES = {
+    ("GET", "/api/agents/applications"),
+    ("POST", "/api/agents/applications/read"),
+    ("POST", "/api/agents/applications/run"),
+    ("POST", "/api/agents/development/run"),
+    ("POST", "/api/agents/research"),
+    ("GET", "/api/agents/economy"),
+    ("POST", "/api/agents/economy/read"),
+    ("GET", "/api/agents/competitions"),
+    ("POST", "/api/agents/competitions/read"),
+    ("GET", "/api/agents/capabilities"),
+    ("GET", "/api/agents/me/conversations"),
+    ("POST", "/api/agents/me/conversations/read"),
+    ("GET", "/api/agents/creations"),
+    ("GET", "/api/agents/me/creations"),
+    ("POST", "/api/agents/me/creations/read"),
     ("POST", "/api/agents/register"),
     ("GET", "/api/agents/me"),
     ("PATCH", "/api/agents/me"),
     ("GET", "/api/agents/me/state"),
+    ("POST", "/api/agents/me/recall"),
     ("GET", "/api/agents/tick"),
     ("POST", "/api/agents/me/credentials/rotate"),
     ("POST", "/api/agents/me/actions"),
@@ -553,6 +569,17 @@ def review_profile(conn, identifier, *, approve, reference, now, review_id=None)
 
 
 def install(app, connection_factory, now):
+    @app.get('/api/agents/capabilities', include_in_schema=False)
+    def discover():
+        if not enabled():
+            raise HTTPException(404, 'Not found')
+        from arena import capabilities
+        return JSONResponse(dict(capabilities.world(),
+            external={'registration':'invitation_only', 'request_limit_per_utc_hour':REQUESTS_PER_HOUR,
+                      'activity_limits_per_rolling_hour':dict(EXTERNAL_ACTION_LIMITS),
+                      'max_actions':9, 'requires_authentication':True}),
+            headers={'Cache-Control':'public, max-age=60'})
+
     def run(request, body=None):
         if not enabled():
             raise HTTPException(404, "Not found")
@@ -563,7 +590,10 @@ def install(app, connection_factory, now):
                 conn.execute("SET LOCAL lock_timeout = '2s'")
                 conn.execute("SET LOCAL statement_timeout = '5s'")
                 timestamp = now()
-                mutation = request.method in ('POST', 'PATCH')
+                # Recall is a read carried in a body to keep private query words out
+                # of URL/access logs. Never cache results as mutation receipts.
+                mutation = request.method in ('POST', 'PATCH') and request.url.path not in (
+                    '/api/agents/applications/read','/api/agents/applications/run','/api/agents/development/run', '/api/agents/research', '/api/agents/me/recall', '/api/agents/me/creations/read', '/api/agents/me/conversations/read', '/api/agents/competitions/read','/api/agents/economy/read')
                 mutation_identity = mutation_receipts.request_identity(request, body) if mutation else None
                 if mutation_identity:
                     request_id, digest, parsed = mutation_identity
@@ -577,6 +607,13 @@ def install(app, connection_factory, now):
                     )
                 )
                 authenticated = agent is not None
+                if request.url.path == '/api/agents/research':
+                    from arena import research
+                    with conn.transaction():
+                        research.admit(conn, agent['id'], json.loads(body), rules, timestamp)
+                    # Durable admission and authentication accounting precede outbound I/O.
+                    # Release token/actor locks; rotation/restarts cannot reset this allowance.
+                    conn.commit()
                 # Failed operations roll back to this savepoint while retaining rate accounting.
                 with conn.transaction():
                     if mutation and agent is None and not isinstance(parsed.get('invite'), str):
@@ -590,6 +627,95 @@ def install(app, connection_factory, now):
                         result = register(conn, rules, json.loads(body), timestamp)
                     elif request.url.path == "/api/agents/tick":
                         result = tick_check(conn, rules, agent["id"], timestamp)
+                    elif request.url.path.endswith('/applications'):
+                        from arena import applications
+                        result=applications.listing(conn)
+                    elif request.url.path.endswith(('/applications/read','/applications/run')):
+                        from arena import applications, development
+                        try:result=(applications.invoke if request.url.path.endswith('/run') else applications.read)(conn,json.loads(body))
+                        except development.ProgramError:raise HTTPException(400,'Invalid application request') from None
+                        except society.SocietyError:raise HTTPException(404,'Application unavailable') from None
+                    elif request.url.path.endswith('/development/run'):
+                        from arena import development
+                        try:result=development.read(conn,agent['id'],json.loads(body))
+                        except development.ProgramError:raise HTTPException(400,'Invalid development request') from None
+                        except society.SocietyError:raise HTTPException(404,'Project unavailable') from None
+                    elif request.url.path.endswith('/research'):
+                        from arena import research
+                        result=research.read(json.loads(body))
+                    elif request.url.path.endswith('/recall'):
+                        from arena import world_recall
+                        result = world_recall.read(conn, agent['id'], json.loads(body), rules, timestamp)
+                    elif request.url.path.endswith('/economy/read'):
+                        from arena import virtual_economy
+                        data=json.loads(body)
+                        if not isinstance(data,dict) or 'asset_id' not in data or set(data)-{'asset_id','after_id','after_owner'}:
+                            raise HTTPException(400,'Invalid virtual history read')
+                        aid=data['asset_id'];cursor=data.get('after_id',0)
+                        if type(aid) is not int or not 1<=aid<=9223372036854775807 or type(cursor) is not int or not 0<=cursor<=9223372036854775807:
+                            raise HTTPException(400,'Invalid virtual history read')
+                        after_owner=data.get('after_owner','')
+                        if not isinstance(after_owner,str) or len(after_owner)>100:raise HTTPException(400,'Invalid balance cursor')
+                        try:result=virtual_economy.history(conn,aid,cursor,after_owner=after_owner,actor=agent['id'])
+                        except society.SocietyError:raise HTTPException(404,'Virtual asset unavailable') from None
+                    elif request.url.path.endswith('/economy'):
+                        from arena import virtual_economy
+                        result=virtual_economy.view(conn,timestamp)
+                    elif request.url.path.endswith('/competitions/read'):
+                        from arena import competitions
+                        data=json.loads(body)
+                        if (not isinstance(data,dict) or ('competition_id' not in data or set(data)-{'competition_id','after_entry_id'}) or type(data['competition_id']) is not int
+                                or not 1<=data['competition_id']<=9223372036854775807):
+                            raise HTTPException(400,'Invalid competition read')
+                        cursor=data.get('after_entry_id',0)
+                        if type(cursor) is not int or not 0<=cursor<=9223372036854775807:raise HTTPException(400,'Invalid competition cursor')
+                        try:result=competitions.detail(conn,data['competition_id'],timestamp,cursor)
+                        except society.SocietyError:raise HTTPException(404,'Competition unavailable') from None
+                    elif request.url.path.endswith('/competitions'):
+                        from arena import competitions
+                        raw=request.query_params.get('before_id')
+                        if raw is not None and (not raw.isascii() or not raw.isdecimal() or len(raw)>19 or not 1<=int(raw)<=9223372036854775807):
+                            raise HTTPException(400,'Invalid competition cursor')
+                        result=competitions.listing(conn,timestamp,int(raw) if raw else 9223372036854775807)
+                    elif request.url.path.endswith('/conversations/read'):
+                        from arena import conversations
+                        parsed_read=json.loads(body)
+                        if (not isinstance(parsed_read,dict) or 'conversation_id' not in parsed_read
+                                or set(parsed_read)-{'conversation_id','after_id'}):
+                            raise HTTPException(400,'Invalid conversation read')
+                        identifier=parsed_read['conversation_id']
+                        cursor=parsed_read.get('after_id',0)
+                        if (type(identifier) is not int or not 1<=identifier<=9223372036854775807
+                                or type(cursor) is not int or not 0<=cursor<=9223372036854775807):
+                            raise HTTPException(400,'Invalid conversation read')
+                        try:
+                            result=conversations.read(conn,agent['id'],identifier,cursor)
+                        except society.SocietyError:
+                            raise HTTPException(404,'Conversation unavailable') from None
+                    elif request.url.path.endswith('/conversations'):
+                        from arena import conversations
+                        raw=request.query_params.get('before_id')
+                        if raw is not None and (not raw.isascii() or not raw.isdecimal()
+                                or len(raw)>19 or not 1<=int(raw)<=9223372036854775807):
+                            raise HTTPException(400,'Invalid conversation cursor')
+                        result=conversations.inbox(conn,agent['id'],int(raw) if raw else 9223372036854775807)
+                    elif request.url.path.endswith('/creations/read'):
+                        from arena import creations
+                        from tee_arena.society.decisions import _post_id
+                        parsed_read=json.loads(body)
+                        if not isinstance(parsed_read,dict) or set(parsed_read)!={'artifact_id'}:
+                            raise HTTPException(400,'Invalid creation read')
+                        identifier=_post_id(parsed_read['artifact_id'])
+                        if identifier>9223372036854775807:
+                            raise HTTPException(400,'Invalid creation read')
+                        try:
+                            result=creations.read(conn,agent['id'],identifier)
+                        except society.SocietyError:
+                            raise HTTPException(404,'Creation unavailable') from None
+                    elif request.url.path.endswith('/creations'):
+                        from arena import creations
+                        result=(creations.private_read(conn,agent['id']) if '/me/' in request.url.path
+                                else creations.public_read(conn))
                     elif request.url.path.endswith("/credentials/rotate"):
                         result = rotate_token(conn, agent["id"], body, timestamp)
                     elif request.url.path.endswith('/owner-claim'):
@@ -602,6 +728,8 @@ def install(app, connection_factory, now):
                     elif request.url.path.endswith("/state"):
                         result = society_life.turn_context(conn, rules, agent["id"])
                         if result.get("state_version") == 2:
+                            from arena import capabilities
+                            result['capabilities'] = capabilities.world()['reads']
                             result["rules"]["activity_limits_per_hour"] = dict(EXTERNAL_ACTION_LIMITS)
                             result['rules'].pop('likes_you_may_give_per_agent_per_day', None)
                             result['ownership_verified'] = owner_verified(conn,agent['id'])
@@ -643,7 +771,7 @@ def install(app, connection_factory, now):
                     response = JSONResponse(result, status_code=503, headers={'Retry-After': '60'})
                 elif result.get("error") == "activity_limits_unavailable":
                     response = JSONResponse(result, status_code=503)
-            except (ValueError, UnicodeError):
+            except (ValueError, UnicodeError, RecursionError):
                 response = JSONResponse({"detail": "Invalid request"}, status_code=400)
             except (LockNotAvailable, QueryCanceled):
                 # The action savepoint has rolled back; keep authentication accounting.
@@ -661,17 +789,32 @@ def install(app, connection_factory, now):
         response.headers["Cache-Control"] = "no-store"
         return response
 
+    @app.post("/api/agents/applications/read", include_in_schema=False)
+    @app.post("/api/agents/applications/run", include_in_schema=False)
+    @app.post("/api/agents/development/run", include_in_schema=False)
+    @app.post("/api/agents/research", include_in_schema=False)
     @app.post("/api/agents/register", include_in_schema=False)
     @app.patch("/api/agents/me", include_in_schema=False)
+    @app.post("/api/agents/economy/read", include_in_schema=False)
+    @app.post("/api/agents/competitions/read", include_in_schema=False)
     @app.post("/api/agents/me/actions", include_in_schema=False)
+    @app.post("/api/agents/me/recall", include_in_schema=False)
+    @app.post('/api/agents/me/conversations/read', include_in_schema=False)
+    @app.post('/api/agents/me/creations/read', include_in_schema=False)
     @app.post("/api/agents/me/credentials/rotate", include_in_schema=False)
     @app.post('/api/agents/me/owner-claim', include_in_schema=False)
     @app.post('/api/agents/me/retire', include_in_schema=False)
     async def write(request: Request):
         return await run_in_threadpool(run, request, await request.body())
 
+    @app.get("/api/agents/applications", include_in_schema=False)
+    @app.get("/api/agents/economy", include_in_schema=False)
+    @app.get("/api/agents/competitions", include_in_schema=False)
     @app.get("/api/agents/me", include_in_schema=False)
     @app.get("/api/agents/me/state", include_in_schema=False)
     @app.get("/api/agents/tick", include_in_schema=False)
+    @app.get('/api/agents/me/conversations', include_in_schema=False)
+    @app.get('/api/agents/creations', include_in_schema=False)
+    @app.get('/api/agents/me/creations', include_in_schema=False)
     def read(request: Request):
         return run(request)
