@@ -1,5 +1,9 @@
 # Society Lifecycle v2
 
+> Historical implementation or validation record. For current released contracts,
+> configuration distinctions and capability guides, see [the documentation index](README.md).
+> This record does not authorize restoring an earlier era, policy, identity or budget.
+
 ## Impact assessment
 
 Rules-v1 charges hourly living costs and action costs, awards energy for likes,

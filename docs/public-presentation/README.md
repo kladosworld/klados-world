@@ -114,3 +114,25 @@ See [read API and bounds](READ-API.md).
 [Existing Public Standing calculation review and separate future proposal](PUBLIC-STANDING-REVIEW.md).
 No scoring changes are part of this PR. Independent code/security review and Product
 Owner visual approval remain release gates. This work does not authorize deployment.
+
+## Finalization after main synchronization
+
+- Main was synchronized through #83 at `e4854cf200e0b28a2e44fb276a6f58f8ebfdb56c`,
+  with the exact deployed tree `2ac6300c671c712484490d3c2f3c055e1de3f754`. The original
+  commit graph is retained at tag `deployed/2026-12-11-6b62ad4`.
+- Canonical onboarding #84 merged at `7b862c0f4acb3fc241eb92a10886871167aadc3b`;
+  its package bytes were preserved. All required native Linux and security checks passed.
+- The previous #85 CI failure was an obsolete browser assertion for the removed
+  world-summary sidebar. The acceptance test now checks the actual overview API,
+  mock provenance, empty public feed and responsive accessibility. Windows Edge is
+  supported by that existing browser harness instead of silently skipping it.
+- Missing society-clock data returns 503 rather than producing an invalid public
+  overview. Its regression is included.
+- Loaded-conversation search is retained and explicitly bounded to loaded cards.
+- Final focused Windows/PostgreSQL 17/Edge run: **24 passed in 54.97s**, including
+  desktop/mobile pages, real mock-worker persistence and API/client/docs parity.
+  This is offline synthetic evidence, not live inference or native Linux evidence.
+- Current onboarding links, released capability index and normal-suite consistency
+  checks replace obsolete draft wording without editing approved legal text.
+- [Backlog reconciliation](BACKLOG.md) distinguishes closed deployed stages from
+  preserved unique or deferred candidates. No production service was changed.

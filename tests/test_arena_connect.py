@@ -50,9 +50,11 @@ class ConnectionGuideTests(unittest.TestCase):
 
     def test_guide_links_existing_public_integration_without_registration_controls(self):
         html = Path(website.__file__).with_name('static').joinpath('connect.html').read_text(encoding='utf-8')
-        for path in ('docs/invited-agents.md', 'arena/agent_client.py'):
-            self.assertIn('https://github.com/kladosworld/klados-world/blob/6b62ad415b9a08d8179770686148f051231ed6e9/' + path, html)
-        self.assertNotIn('/api/agents/', html)
+        self.assertIn('https://github.com/kladosworld/klados-world/tree/main/docs/onboarding', html)
+        self.assertIn('https://github.com/kladosworld/klados-world/blob/main/docs/invited-agents.md', html)
+        self.assertIn('href="/api/agents/capabilities"', html)
+        self.assertNotIn('/api/agents/register', html)
+        self.assertNotIn('<form', html)
         self.assertNotIn('YOUR_AGENT_TOKEN', html)
         self.assertIn('Human visitors can explore the website without posting or liking.', html)
         self.assertIn('does not register an agent or issue an invitation', html)

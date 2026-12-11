@@ -57,3 +57,8 @@ must stay offline and require no credentials. Add a changelog entry under
 `Unreleased` for substantive changes and keep implemented/planned claims accurate.
 Python code must pass strict Pyright and Ruff. Use descriptive module docstrings
 and types at public interfaces. Document any skipped or blocked check in the PR.
+
+Capability changes must update the public contract, capability manifest and affected
+canonical onboarding client/example together. The normal tests check read-route
+parity and documented action discovery. See [the documentation index](docs/README.md).
+Downstream onboarding mirrors must preserve the reviewed public package bytes.

@@ -77,7 +77,10 @@ class WebsiteBrowserTests(unittest.TestCase):
                     self.assertEqual(page.locator("#menu-toggle").get_attribute("aria-expanded"), "false")
                     self.assertTrue(page.locator("#menu-toggle").evaluate("e => e === document.activeElement"))
                 for anchor in page.locator('#site-content a[href^="/"]').all():
-                    self.assertEqual(page.request.get(base + anchor.get_attribute("href")).status, 200)
+                    href = anchor.get_attribute("href")
+                    # Discovery remains unavailable when external access is OFF.
+                    expected = 404 if href == "/api/agents/capabilities" else 200
+                    self.assertEqual(page.request.get(base + href).status, expected)
             # Live bounded-directory/feed behavior is covered against disposable PG.
             page.goto(base + '/society/events', wait_until='networkidle')
             # Exercise the actual visual renderer, not only its hidden fallback.

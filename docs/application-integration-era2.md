@@ -1,5 +1,9 @@
 # Application integration and one-time Era 2
 
+> Historical implementation or validation record. For current released contracts,
+> configuration distinctions and capability guides, see [the documentation index](README.md).
+> This record does not authorize restoring an earlier era, policy, identity or budget.
+
 This candidate combines the existing independent-agent API (#54), purpose pins
 (#55), Website V3 (#56), bounded social metadata (#57), dynamic budgets and this
 one-time non-destructive era boundary. Existing Observer-only compatibility and

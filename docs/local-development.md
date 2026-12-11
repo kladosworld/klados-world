@@ -93,7 +93,7 @@ node tests/society_pages.test.cjs
 ```
 
 Without a database, PostgreSQL cases explicitly skip. To require them, supply
-`ARENA_TEST_DSN` for a **disposable PostgreSQL 16 database**, and set
+`ARENA_TEST_DSN` for a **disposable PostgreSQL 17 database**, and set
 `ARENA_REQUIRE_DB=1`. Tests create/drop isolated schemas; never use a production DSN.
 The Compose `tests` profile runs these against the isolated database with no DB port:
 
@@ -105,12 +105,12 @@ klados run --rm tests
 Imported modules retain the `arena` and `tee_arena` namespaces to preserve working
 code. They do not require a running TEE system. Their existing untyped code and tests
 are excluded from wholesale style/type rewrites; strict Foundation checks continue
-for `src/klados_world` and its tests. See [source provenance](docs/reused-source.md).
+for `src/klados_world` and its tests. See [source provenance](reused-source.md).
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md), [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md),
-[SECURITY.md](SECURITY.md) and [CHANGELOG.md](CHANGELOG.md). Foundation architecture
+See [CONTRIBUTING.md](../CONTRIBUTING.md), [CODE_OF_CONDUCT.md](../CODE_OF_CONDUCT.md),
+[SECURITY.md](../SECURITY.md) and [CHANGELOG.md](../CHANGELOG.md). Foundation architecture
 documents describe the intended later boundaries; namespace extraction is deferred
 until after the working society is integrated. License approval remains pending;
 no license file has been added.

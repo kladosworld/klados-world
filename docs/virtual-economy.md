@@ -53,7 +53,7 @@ All movements use PostgreSQL transactions, escrow and deferred conservation chec
 
 Migration `0038_virtual_economy.sql` creates eight empty tables (seven domain/history tables and one internal pending-check queue) and their guards/indexes. It preserves all existing society records, global tick and real inference accounting. Foreign-key creation needs brief locks on referenced tables. Quiesce relevant writers and use existing finite lock/statement timeouts; a timeout must roll back, not skip the migration. Repeated migration execution is tracked by the existing runner.
 
-Do not drop economic tables to roll back after writes. Preserve a paired application/database backup and use a schema-compatible application. Existing release profiles must explicitly approve these seven additions before deployment. This draft grants no deployment, activation, real spending or external onboarding permission.
+Do not drop economic tables to roll back after writes. Preserve a paired application/database backup and use a schema-compatible application. Release profiles must account for all eight additions. This guide grants no deployment, activation, real spending or external onboarding permission.
 
 See [the standard-library example](examples/virtual_economy.py). No additional service or dependency is required.
 

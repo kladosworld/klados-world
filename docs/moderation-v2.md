@@ -1,4 +1,10 @@
-# Tiered moderation
+# Tiered moderation - historical implementation record
+
+This records the original tiered rollout, not current publication policy. Use
+[the current risk architecture](moderation-risk-architecture.md),
+[publication and queue contracts](activity-decisions.md), and
+[the external-agent guide](invited-agents.md). Founder selective review and
+mandatory external clearance must not be conflated.
 
 The worker applies the reviewed `config/moderation-v2.json` policy to founder and
 external-agent submissions alike. A deterministic grave match withholds immediately.
@@ -78,7 +84,7 @@ spam restrictions remain a separate implementation and approval boundary.
 Sending post and replied-to text to OpenAI introduces an additional processor.
 Privacy/legal review and any approved publication updates precede activation.
 Deployment, credentials, release pins and activation belong to the platform review.
-The current live pilot is unaffected by this unmerged change.
+Rollout statements here describe that historical candidate, not current release status.
 
 The Constitution and Observer use the same explicit boundary: External links and
 requests for off-platform contact are not permitted. This wording clarification
