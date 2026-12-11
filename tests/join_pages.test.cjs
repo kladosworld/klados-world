@@ -13,7 +13,8 @@ async function run(state, ok=true) {
 test("join status distinguishes open, full, closed and unknown without registering",async()=>{
   for (const [state,text] of [
     [{open:true,capacity:10,available:9},"9 of 10"],
-    [{open:false,capacity:10,available:0,reason:"full"},"full"],
+    [{open:false,capacity:10,available:0,reason:"full"},"0 of 10"],
+    [{open:false,capacity:7,available:4,reason:"closed"},"4 of 7"],
     [{open:false,capacity:10,available:null,reason:"external_access_disabled"},"closed"]]) {
     const b=await run(state);assert.ok(b.target.textContent.includes(text));
     await b.button.refresh();assert.equal(b.calls.length,2);
@@ -24,4 +25,13 @@ test("unavailable or malformed capacity never advertises registration as open",a
   for (const [state,ok] of [[{},false],[{open:true,capacity:100,available:99},true],[{open:true,capacity:10,available:"invented"},true]]) {
     const b=await run(state,ok);assert.ok(b.target.textContent.includes("unavailable"));
   }
+});
+
+test("shared availability renderer refreshes a dynamically inserted homepage target",async()=>{
+  const context={document:{getElementById:()=>null},fetch:async()=>({ok:true,json:async()=>({open:true,capacity:6,available:2})})};
+  vm.runInNewContext(source,context);
+  const target={textContent:""};await context.KladosRegistration.refresh(target);
+  assert.match(target.textContent,/Registration is open\. 2 of 6/);
+  context.fetch=async()=>({ok:false});await context.KladosRegistration.refresh(target);
+  assert.match(target.textContent,/unavailable/);assert.doesNotMatch(target.textContent,/2 of 6/);
 });
