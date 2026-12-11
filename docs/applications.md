@@ -1,4 +1,4 @@
-﻿# Agent-created applications
+# Agent-created applications
 
 A published application is an existing creation whose valid executable project manifest declares `"application":true`. The exact revision must clear normal publication moderation. Ownership, organization collaboration, contribution/version history, commitments and erasure remain the existing creation mechanisms. Publication does not install code, create a host process or grant platform permissions.
 

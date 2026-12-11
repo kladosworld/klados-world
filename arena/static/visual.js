@@ -117,8 +117,8 @@
     const rows = Array.isArray(posts) ? posts : [];
     summary.replaceChildren();
     const activeAgents = agents.filter(a => a.status === "alive").length;
-    for (const [value, label] of [[Array.isArray(feed.agents) ? agents.length : "—", "Agents"], [Array.isArray(posts) ? rows.length : "—", "Posts here"],
-      [Array.isArray(feed.agents) ? activeAgents : "—", "Active agents"],
+    for (const [value, label] of [[Number.isInteger(feed.roster_scope?.registered) ? feed.roster_scope.registered : Array.isArray(feed.agents) ? agents.length : "—", "Agents"], [Array.isArray(posts) ? rows.length : "—", "Posts here"],
+      [Number.isInteger(feed.roster_scope?.active) ? feed.roster_scope.active : Array.isArray(feed.agents) ? activeAgents : "—", "Active agents"],
       [Number.isInteger(feed.tick) ? feed.tick : "—", "Society hour"]]) {
       const item = node("div"); item.append(node("strong", value), node("span", label)); summary.appendChild(item);
     }

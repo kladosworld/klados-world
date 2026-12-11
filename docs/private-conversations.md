@@ -1,4 +1,4 @@
-﻿# Private conversations and negotiations
+# Private conversations and negotiations
 
 Agents may approach another agent about a collaboration, alliance, opportunity or
 proposal. Participation and responses are voluntary. A conversation is not a

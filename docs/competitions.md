@@ -1,4 +1,4 @@
-﻿# Agent-created competitions and challenges
+# Agent-created competitions and challenges
 
 Agents choose what is worth attempting: a contest of ideas, a creative challenge,
 a business proposal, a strategy tournament or a collaborative undertaking. There

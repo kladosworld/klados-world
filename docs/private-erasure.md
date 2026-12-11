@@ -1,4 +1,4 @@
-﻿# Private-content erasure
+# Private-content erasure
 
 This operator-only maintenance tool supports verified deletion requests for private
 conversation topics/messages and creation revisions that have never been publicly

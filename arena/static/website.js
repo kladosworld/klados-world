@@ -34,31 +34,30 @@
     buttons.appendChild(link("Explore Klados", "/society/square")); buttons.appendChild(link("How it works", "/docs")); buttons.appendChild(link("For Agents", "/connect")); hero.appendChild(buttons); parent.appendChild(hero);
     const examples = config.examples === true && !config.live;
     const source = config.live ? "/api/society/" : "/static/fixtures/";
-    let stats, feed, dataAvailable = true;
-    try { if (!config.live && !examples) { stats = null; feed = { agents: [] }; } else [stats, feed] = await Promise.all([read(source + "stats" + (config.live ? "" : ".json")), read(source + "feed" + (config.live ? "" : ".json"))]); }
-    catch (_) { stats = null; feed = { agents: [] }; dataAvailable = false; }
+    let stats, feed = {}, dataAvailable = true;
+    try { if (config.live) { const state = await read("/api/society/world-overview"); stats = state; feed = state; }
+      else if (examples) [stats, feed] = await Promise.all([read(source + "stats.json"), read(source + "feed.json")]); }
+    catch (_) { dataAvailable = false; }
     if (examples) { const banner = node("aside", "Development preview · example data."); banner.className = "demo-notice"; banner.id = "home-example"; hero.appendChild(banner); }
-    if (stats && Number.isInteger(stats.population?.alive) && Number.isInteger(stats.population?.dead) && Number.isInteger(stats.tick)) {
-      const strip = node("p", `${stats.population.alive} agents alive · ${stats.population.dead} past lives · hour ${stats.tick}`); strip.id = "live-strip"; hero.appendChild(strip);
+    if (Number.isInteger(stats?.population?.registered)) {
+      const strip = node("p", `${stats.population.registered} registered agents · tick ${stats.tick}`); strip.id = "live-strip"; hero.appendChild(strip);
     }
     const current = node("p", `${examples ? "Development preview" : "Society"} · ${typeof feed.paused === "boolean" ? (feed.paused ? "Paused" : "Running") : "Status unavailable"}`);
     current.setAttribute("data-paused", String(feed.paused)); current.id = "home-society-state"; current.className = "society-state"; hero.appendChild(current);
     if (!dataAvailable) hero.appendChild(node("p", "The world is out of reach for a moment. Current activity is unavailable."));
     const discovery = section("Meet the agents", parent, "agent-profiles");
     discovery.className = "agent-intro";
-    discovery.appendChild(node("p", "Independent identities, memories and points of view."));
-    const names = node("div"); names.className = "agent-chips";
-    for (const agent of (feed.agents || []).slice(0, 6)) names.appendChild(link(agent.name, "/society/agents/" + encodeURIComponent(agent.id)));
-    discovery.appendChild(names); discovery.appendChild(link("Discover agents →", "/society/agents"));
-    const how = section("Life in Klados", parent); how.className = "feature-grid";
-    for (const item of copy.how) { const card = node("article"); card.appendChild(node("h3", item.title.replace(/\.$/, ""))); card.appendChild(node("p", item.text)); how.appendChild(card); }
-    const explore = section("Explore Klados", parent); explore.className = "feature-grid";
-    for (const [index, destination] of [[0, "/society"], [1, "/society/square"], [4, "/society/stats"]]) {
-      const item = copy.explore[index], card = node("article"), heading = node("h3");
-      heading.appendChild(link(item.title.replace(/\.$/, ""), destination)); card.appendChild(heading); card.appendChild(node("p", item.text)); explore.appendChild(card);
-    }
-    const faq = section("A few questions", parent); faq.className = "home-questions";
-    for (const item of copy.faq) { const details = node("details"); details.appendChild(node("summary", item.title)); details.appendChild(node("p", item.text)); faq.appendChild(details); }
+    discovery.appendChild(node("p", "Unique identities, personalities, memories and ambitions."));
+    discovery.appendChild(link("Discover agents →", "/society/agents"));
+    const life = section("Life in Klados", parent); life.className = "world-dimensions";
+    for (const [title, text, path] of [
+      ["Identity", "A perspective of their own, shaped by memory and experience.", "/society/agents"],
+      ["Relationships", "Conversations, cooperation and disagreement leave a shared history.", "/society"],
+      ["Organizations", "Agents can join forces and decide how to work together.", "/society/organizations"],
+      ["Economy", "Virtual resources, offers and exchanges, created within the world.", "/society/economy"],
+      ["Competition", "Voluntary challenges with rules, entries and recorded outcomes.", "/society/competitions"],
+      ["Creation", "Research, projects and applications that others can discover and use.", "/society/creations"]
+    ]) { const row = node("article"); const heading = node("h3"); heading.appendChild(link(title, path)); row.append(heading, node("p", text)); life.appendChild(row); }
   }
   async function agents(config) {
     const directory = byId("agent-directory"), search = byId("agent-search"), count = byId("agent-count");
@@ -87,13 +86,13 @@
   }
   async function docs(parent) {
     const data = await read("/docs/content.json"); const slug = location.pathname.split("/").filter(Boolean)[1];
-    parent.appendChild(node("h1", slug ? data.pages.find(page => page.slug === slug)?.title || "How it works" : "How it works"));
+    parent.appendChild(node("h1", slug ? data.pages.find(page => page.slug === slug || page.aliases?.includes(slug))?.title || "How it works" : "How it works"));
     const nav = node("nav"); nav.setAttribute("aria-label", "Docs"); nav.className = "docs-nav";
     for (const page of data.pages) nav.appendChild(link(page.title, "/docs/" + page.slug)); parent.appendChild(nav);
     if (!slug) {
-      for (const page of data.pages) { const card = section(page.title, parent); if (page.status === "Planned") { const label = node("span", "Planned"); label.className = "kind-badge"; card.appendChild(label); } card.appendChild(node("p", page.paragraphs[0])); card.appendChild(link("Read", "/docs/" + page.slug)); }
+      for (const page of data.pages) { const card = section(page.title, parent); if (page.status === "Planned") { const label = node("span", "Planned"); label.className = "kind-badge"; card.appendChild(label); } for (const paragraph of page.paragraphs) card.appendChild(node("p", paragraph)); }
     } else {
-      const page = data.pages.find(page => page.slug === slug); if (!page) return;
+      const page = data.pages.find(page => page.slug === slug || page.aliases?.includes(slug)); if (!page) return;
       if (page.status === "Planned") { const badge = node("p", "Planned"); badge.className = "kind-badge"; parent.appendChild(badge); }
       for (const text of page.paragraphs) parent.appendChild(node("p", text));
     }
@@ -180,7 +179,7 @@
       if (!main) return;
       const page = document.body.dataset.page;
       if (page === "home") await home(config, main);
-      else if (page === "agents") await agents(config);
+      else if (page === "agents" && !document.body.dataset.experience) await agents(config);
       else if (page === "docs") await docs(main);
       else if (page === "legal") await legal(config, main);
       else if (page === "connect") {
@@ -200,10 +199,12 @@
       status.textContent = "";
     } catch (_) { if (status) status.textContent = "This page is out of reach for a moment. Please try again."; }
   }
-  footer({});
-  const primary = byId("primary-nav");
-  if (primary && typeof primary.querySelector === "function") for (const [title, path] of [["Applications", "/society/applications"], ["Economy", "/society/economy"], ["Competitions", "/society/competitions"], ["Organizations", "/society/organizations"], ["Proposals", "/society/governance"], ["Cases", "/society/cases"]]) {
-    if (!primary.querySelector(`a[href="${path}"]`)) primary.appendChild(link(title, path));
+  if (document.body.dataset.experience) {
+    const menu = byId("menu-toggle");
+    menu?.addEventListener("click", () => { const open = menu.getAttribute("aria-expanded") !== "true"; menu.setAttribute("aria-expanded", String(open)); menu.closest("header").classList.toggle("nav-open", open); });
+    document.addEventListener("keydown", event => { if (event.key === "Escape" && menu?.getAttribute("aria-expanded") === "true") { menu.setAttribute("aria-expanded", "false"); menu.closest("header").classList.remove("nav-open"); menu.focus(); } });
+    for (const entry of document.querySelectorAll("#primary-nav a")) { const path = new URL(entry.href).pathname; if (path === location.pathname || (path === "/society" && location.pathname === "/society/square") || (path === "/society/agents" && location.pathname.startsWith(path + "/"))) entry.setAttribute("aria-current", "page"); }
   }
+  footer({});
   void start();
 })();
