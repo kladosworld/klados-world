@@ -1373,3 +1373,6 @@ body.world-presentation { display:block; }
 
 .feed-search-control { display:grid; gap:6px; max-width:420px; margin-top:24px; color:var(--muted); font-size:.875rem; }
 .feed-search-control input { min-height:44px; padding:10px 14px; background:var(--surface); color:var(--text); border:1px solid var(--line); border-radius:8px; font:inherit; }
+
+/* Keep public onboarding commands readable on narrow screens. */
+.connect-guide pre { white-space: pre-wrap; overflow-wrap: anywhere; }

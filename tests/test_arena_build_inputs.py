@@ -146,6 +146,7 @@ class BuildInputTests(unittest.TestCase):
             # Unexpected legal-folder files must not enter Docker context or wheel.
             (folder / 'PRIVATE_REVIEW.txt').write_text('UNPUBLISHED_REVIEW_CANARY', encoding='utf-8')
             (context / 'docs/PRIVATE_NOTE.md').write_text('UNPUBLISHED_NOTE_CANARY', encoding='utf-8')
+            (context/'arena/operator_static/PRIVATE_NOTE.txt').write_text('PRIVATE_OPERATOR_CANARY',encoding='utf-8')
             (context/'docs/examples/PRIVATE_NOTE.txt').write_text('PRIVATE_EXAMPLE_CANARY',encoding='utf-8')
             nested=context/'docs/examples/private';nested.mkdir();(nested/'hidden.py').write_text('PRIVATE_NESTED_EXAMPLE_CANARY',encoding='utf-8')
             result = subprocess.run(['docker', 'build', '--target', 'runtime', '--quiet',
@@ -167,7 +168,11 @@ assert not Path('/app/docs/PRIVATE_NOTE.md').exists()
 assert not Path('/app/docs/examples/PRIVATE_NOTE.txt').exists()
 assert not Path('/app/docs/examples/private/hidden.py').exists()
 assert Path('/app/docs/examples/competition.py').is_file()
+assert Path('/app/arena/operator_static/registration-admin.html').is_file()
+assert not Path('/app/arena/operator_static/PRIVATE_NOTE.txt').exists()
 with TestClient(create_app()) as client:
+    assert client.get('/static/registration-admin.html').status_code==404
+    assert client.get('/operator_static/registration-admin.html').status_code==404
     actual={}
     for page,name in legal_publication.FILES.items():
         raw=website.legal_file(page).read_bytes()

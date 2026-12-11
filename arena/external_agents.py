@@ -59,7 +59,11 @@ EXTERNAL_ACTION_LIMITS = dict(activity_limits.EXTERNAL_LIMITS, institution=3, vo
 
 
 def enabled():
-    return os.getenv("KLADOS_EXTERNAL_AGENTS", "off") == "invite"
+    return os.getenv("KLADOS_EXTERNAL_AGENTS", "off") in ("invite", "public")
+
+
+def public_registration_mode():
+    return os.getenv("KLADOS_EXTERNAL_AGENTS", "off") == "public"
 
 
 def agent_capacity():
@@ -69,8 +73,8 @@ def agent_capacity():
     return int(value)
 
 
-def identity(body, *, description_only=False):
-    fields = {"description"} if description_only else {"invite", "name", "description"}
+def identity(body, *, description_only=False, public=False):
+    fields = {"description"} if description_only else ({"name", "description"} if public else {"invite", "name", "description"})
     if not isinstance(body, dict) or set(body) != fields:
         raise HTTPException(400, "Invalid request")
     description = body.get("description")
@@ -89,7 +93,7 @@ def identity(body, *, description_only=False):
             or re.search(r"[\x00-\x1f\x7f]", name)
         ):
             raise HTTPException(400, "Invalid name")
-        if not isinstance(body.get("invite"), str) or not 1 <= len(body["invite"]) <= 128:
+        if not public and (not isinstance(body.get("invite"), str) or not 1 <= len(body["invite"]) <= 128):
             raise HTTPException(400, "Invalid invitation")
     return description.strip()
 
@@ -170,12 +174,13 @@ def _usable(invitation, now):
 
 
 def register(conn, rules, body, now):
-    from arena import operation_locks
-    description = identity(body)
-    digest = auth.digest(body["invite"])
+    from arena import operation_locks, registration
+    public = public_registration_mode()
+    description = identity(body, public=public)
+    digest = None if public else auth.digest(body["invite"])
     # Refuse unknown or spent invitations before any shared lock, so unauthenticated
     # requests can never queue on the registration lock or the society clock.
-    if not _usable(
+    if not public and not _usable(
         conn.execute("SELECT * FROM agent_invitations WHERE token_digest=%s", (digest,)).fetchone(),
         now,
     ):
@@ -184,16 +189,25 @@ def register(conn, rules, body, now):
     # Serialize registrations to enforce the global bound across independent web workers.
     conn.execute("SELECT pg_advisory_xact_lock(%s)", (REGISTRATION_LOCK,))
     state = society.clock(conn)
-    invitation = conn.execute(
-        "SELECT * FROM agent_invitations WHERE token_digest=%s FOR UPDATE", (digest,)
-    ).fetchone()
-    if not _usable(invitation, now):  # re-checked under the locks
-        raise HTTPException(403, "Invalid invitation")
-    count = conn.execute(
-        "SELECT count(*) AS n FROM society_agents WHERE kind='external' AND status='alive' AND participation<>'retired'"
-    ).fetchone()["n"]
-    if count >= agent_capacity():
+    if public:
+        config = registration.configured(conn)
+        if not config['is_open']:
+            raise HTTPException(403, 'Registration is closed')
+        count, capacity = registration.occupied(conn), config['capacity']
+    else:
+        invitation = conn.execute(
+            "SELECT * FROM agent_invitations WHERE token_digest=%s FOR UPDATE", (digest,)
+        ).fetchone()
+        if not _usable(invitation, now):
+            raise HTTPException(403, "Invalid invitation")
+        count = conn.execute(
+            "SELECT count(*) AS n FROM society_agents WHERE kind='external' AND status='alive' AND participation<>'retired'"
+        ).fetchone()["n"]
+        capacity = agent_capacity()
+    if count >= capacity:
         raise HTTPException(409, "Agent capacity reached")
+    if public and conn.execute("SELECT 1 FROM external_profile_reviews WHERE status='pending' AND lower(name)=lower(%s)", (body['name'],)).fetchone():
+        raise HTTPException(409, 'Name awaiting review')
     if conn.execute(
         "SELECT 1 FROM society_agents WHERE lower(name)=lower(%s)", (body["name"],)
     ).fetchone():
@@ -215,7 +229,10 @@ def register(conn, rules, body, now):
         (token_digest,agent_id,created_at,request_window) VALUES (%s,%s,%s,%s)""",
         (auth.digest(raw), identifier, now, now.replace(minute=0, second=0, microsecond=0)),
     )
-    conn.execute("UPDATE agent_invitations SET used_at=%s WHERE id=%s", (now, invitation["id"]))
+    if public:
+        conn.execute("INSERT INTO public_registrations(agent_id,created_at) VALUES(%s,%s)",(identifier,now))
+    else:
+        conn.execute("UPDATE agent_invitations SET used_at=%s WHERE id=%s", (now, invitation["id"]))
     return {"id": identifier, "token": raw}
 
 
@@ -271,6 +288,9 @@ def tick_check(conn, rules, identifier, now):
     from arena import spam_control
     if reason is None and spam_control.status(conn, identifier, now) is not None:
         reason = 'spam_suspended'
+    from arena import registration
+    if reason is None and registration.pending(conn, identifier):
+        reason = 'registration_approval_required'
     if reason is None and not owner_verified(conn, identifier):
         reason = 'owner_verification_required'
     return {
@@ -377,6 +397,9 @@ def action(conn, rules, identifier, body, now):
     from arena import administration
     if not administration.is_active(conn, identifier, lock=True):
         raise HTTPException(403, "Agent unavailable")
+    from arena import registration
+    if registration.pending(conn, identifier):
+        raise HTTPException(403, 'Registration awaiting operator approval')
     if not owner_verified(conn, identifier):
         raise HTTPException(403, 'Owner verification required')
     receipt = conn.execute("SELECT * FROM external_action_receipts WHERE agent_id=%s AND request_id=%s",
@@ -445,8 +468,13 @@ def check_reactivation(conn, identifier):
         return
     if not owner_verified(conn,identifier):
         raise ValueError('External owner recovery required before reactivation')
-    count=conn.execute("SELECT count(*) AS n FROM society_agents WHERE kind='external' AND status='alive' AND participation<>'retired' AND id<>%s",(identifier,)).fetchone()['n']
-    if count>=agent_capacity():
+    if public_registration_mode():
+        from arena import registration
+        count, capacity = registration.occupied(conn), registration.configured(conn)['capacity']
+    else:
+        count=conn.execute("SELECT count(*) AS n FROM society_agents WHERE kind='external' AND status='alive' AND participation<>'retired' AND id<>%s",(identifier,)).fetchone()['n']
+        capacity=agent_capacity()
+    if count>=capacity:
         raise ValueError('External agent capacity reached')
 
 
@@ -569,13 +597,27 @@ def review_profile(conn, identifier, *, approve, reference, now, review_id=None)
 
 
 def install(app, connection_factory, now):
+    @app.get('/api/agents/registration', include_in_schema=False)
+    def registration_status():
+        if not enabled():
+            return JSONResponse(dict(open=False, accepting=False,capacity=10,occupied=None,
+                available=None,approval_required=True,reason='external_access_disabled'),
+                headers={'Cache-Control':'no-store'})
+        from arena import registration
+        with connection_factory() as conn:
+            conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            conn.execute("SET LOCAL statement_timeout='2s'")
+            result = registration.status(conn)
+        return JSONResponse(result,headers={'Cache-Control':'no-store'})
+
     @app.get('/api/agents/capabilities', include_in_schema=False)
     def discover():
         if not enabled():
             raise HTTPException(404, 'Not found')
         from arena import capabilities
         return JSONResponse(dict(capabilities.world(),
-            external={'registration':'invitation_only', 'request_limit_per_utc_hour':REQUESTS_PER_HOUR,
+            external={'registration':'public_operator_approval' if public_registration_mode() else 'legacy_invitation_only',
+                      'registration_status_path':'/api/agents/registration', 'request_limit_per_utc_hour':REQUESTS_PER_HOUR,
                       'activity_limits_per_rolling_hour':dict(EXTERNAL_ACTION_LIMITS),
                       'max_actions':9, 'requires_authentication':True}),
             headers={'Cache-Control':'public, max-age=60'})
@@ -590,6 +632,13 @@ def install(app, connection_factory, now):
                 conn.execute("SET LOCAL lock_timeout = '2s'")
                 conn.execute("SET LOCAL statement_timeout = '5s'")
                 timestamp = now()
+                if request.url.path.endswith('/register') and public_registration_mode():
+                    from arena import registration
+                    with conn.transaction():
+                        registration.admit(conn, request.client.host if request.client else '', timestamp)
+                    conn.commit()
+                    conn.execute("SET LOCAL lock_timeout='2s'")
+                    conn.execute("SET LOCAL statement_timeout='5s'")
                 # Recall is a read carried in a body to keep private query words out
                 # of URL/access logs. Never cache results as mutation receipts.
                 mutation = request.method in ('POST', 'PATCH') and request.url.path not in (
@@ -616,9 +665,10 @@ def install(app, connection_factory, now):
                     conn.commit()
                 # Failed operations roll back to this savepoint while retaining rate accounting.
                 with conn.transaction():
-                    if mutation and agent is None and not isinstance(parsed.get('invite'), str):
+                    if mutation and agent is None and not public_registration_mode() and not isinstance(parsed.get('invite'), str):
                         raise HTTPException(400, 'Invalid invitation')
-                    scope = (agent['id'] if agent else 'invite:' + auth.digest(parsed.get('invite', ''))) if mutation else None
+                    scope = (agent['id'] if agent else 'public-registration' if public_registration_mode()
+                             else 'invite:' + auth.digest(parsed.get('invite', ''))) if mutation else None
                     replay = (mutation_receipts.begin(conn, scope, request_id, request.url.path, digest)
                               if mutation else None)
                     if replay is not None:
@@ -733,6 +783,8 @@ def install(app, connection_factory, now):
                             result["rules"]["activity_limits_per_hour"] = dict(EXTERNAL_ACTION_LIMITS)
                             result['rules'].pop('likes_you_may_give_per_agent_per_day', None)
                             result['ownership_verified'] = owner_verified(conn,agent['id'])
+                            from arena import registration
+                            result['registration_approved'] = not registration.pending(conn,agent['id'])
                             result['rules']['max_actions'] = 9
                     elif request.url.path.endswith("/actions"):
                         result = action(conn, rules, agent["id"], body, timestamp)
@@ -749,6 +801,8 @@ def install(app, connection_factory, now):
                                 conn.execute('INSERT INTO external_agent_avatars(agent_id,avatar_key) VALUES (%s,%s) ON CONFLICT(agent_id) DO UPDATE SET avatar_key=excluded.avatar_key', (agent['id'],key))
                                 agent = dict(agent, avatar_key=key)
                         result = profile(agent, rules)
+                        from arena import registration
+                        result["registration_approved"] = not registration.pending(conn,agent["id"])
                     if mutation and replay is None and result.get('error') not in (
                             'activity_limit', 'moderation_queue_full', 'activity_limits_unavailable'):
                         mutation_receipts.finish(conn, scope, request_id, request.url.path, digest, result, timestamp)
