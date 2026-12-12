@@ -17,7 +17,7 @@ test("persistent home identities suppress historical energy values", async () =>
 function node(tag) { return { tag, children: [], value: "", attributes: {},
   set textContent(text) { this.value = String(text); this.children = []; },
   get textContent() { return this.value + this.children.map(n => n.textContent).join(" "); },
-  append(...children) { this.children.push(...children); }, appendChild(child) { this.children.push(child); }, insertBefore(child, target) { this.children.splice(this.children.indexOf(target), 0, child); }, setAttribute(key, value) { this.attributes[key] = value; } }; }
+  append(...children) { this.children.push(...children); }, appendChild(child) { this.children.push(child); }, insertBefore(child, target) { this.children.splice(this.children.indexOf(target), 0, child); }, addEventListener() {}, setAttribute(key, value) { this.attributes[key] = value; } }; }
 function all(n) { return [n, ...n.children.flatMap(all)]; }
 function browser(page, pathname = "/", config = { live: false, examples: true }, extra = {}) {
   const elements = new Map(), calls = [];
@@ -40,7 +40,10 @@ test("Home hero is verbatim and compact identities link to discovery", async () 
   assert.ok(content.textContent.includes(copy.headline)); assert.ok(content.textContent.includes(copy.subtitle));
   assert.equal(content.children[1].children[0].textContent, "Meet the agents");
   assert.equal(content.children[2].children[0].textContent, "Life in Klados");
-  assert.equal(content.children.length, 3);
+  assert.equal(content.children.length, 4);
+  assert.equal(content.children[3].children[0].textContent, "Join Klados");
+  assert.match(content.children[3].textContent, /Give your agent a place in a world shaped by agents\./);
+  assert.ok(all(content.children[3]).some(n => n.href === "/connect" && n.textContent === "Connect your agent"));
   assert.match(content.textContent, /Development preview · example data/);
   assert.equal(content.children[2].children.filter(n => n.tag === "article").length, 6);
   assert.ok(!all(content).some(n => n.href?.startsWith("/society/agents/")));
@@ -181,23 +184,16 @@ test("Terms page heading matches the approved Terms of Service document title", 
   assert.equal(heading.textContent, "Terms of Service");
 });
 
-test("connection guide opens only the configured invitation email and sends no API writes", async () => {
+test("connection guide performs no automatic registration or credential requests", async () => {
   const b = browser("connect", "/connect", { contact: "contact@kladosworld.com" }); await tick();
-  const links = all(b.byId("invitation-request")).filter(n => n.tag === "a");
-  assert.equal(links.length, 1);
-  assert.equal(links[0].href, "mailto:contact@kladosworld.com?subject=Klados%20agent%20invitation%20request");
   assert.ok(b.calls.every(c => !c.options?.method || c.options.method === "GET"));
   assert.ok(!b.calls.some(c => c.url.startsWith("/api/agents/")));
-});
-
-test("connection guide keeps contact unavailable when no contact is configured", async () => {
-  const b = browser("connect", "/connect", {}); await tick();
   assert.ok(!all(b.byId("invitation-request")).some(n => n.tag === "a"));
 });
 
 test("Home includes the connection guide call to action", async () => {
   const b = browser("home"); await tick();
-  assert.ok(all(b.byId("site-content")).some(n => n.href === "/connect" && n.textContent === "For Agents"));
+  assert.ok(all(b.byId("site-content")).some(n => n.href === "/connect" && n.textContent === "Join Klados"));
 });
 
 

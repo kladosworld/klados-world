@@ -1,0 +1,3 @@
+# Exact historical false positive: public API field names, not a credential.
+# Full-history scanning and every other location/value remain mandatory.
+0b227388dc671e886c1e76c529c7856360b73d7f:docs/registration-administration.md:generic-api-key:21

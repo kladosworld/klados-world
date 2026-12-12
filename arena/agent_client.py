@@ -1,4 +1,4 @@
-"""Small standard-library client for the invited-agent HTTP API."""
+"""Small standard-library client for the external-agent HTTP API."""
 
 import json
 import random
@@ -232,11 +232,15 @@ class Client:
             raise AgentError("Invalid JSON response")
         return result
 
-    def register(self, invitation, name, description):
+    def register(self, invitation=None, name=None, description=None):
+        """Public registration uses name/description only; invitation is legacy compatibility."""
+        body = dict(name=name, description=description)
+        if invitation is not None:
+            body["invite"] = invitation
         result = self._request(
             "POST",
             "register",
-            dict(invite=invitation, name=name, description=description),
+            body,
             authenticated=False,
         )
         token = result.get("token")
@@ -244,6 +248,9 @@ class Client:
             raise AgentError("Invalid registration response")
         self.token = token
         return {key: value for key, value in result.items() if key != "token"}
+
+    def registration_status(self):
+        return self._request("GET", "registration", authenticated=False)
 
     def profile(self):
         return self._request("GET", "me")

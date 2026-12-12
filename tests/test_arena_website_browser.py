@@ -51,7 +51,7 @@ class WebsiteBrowserTests(unittest.TestCase):
                     page.goto(base + route, wait_until="networkidle")
                     self.assertFalse(page.evaluate("document.documentElement.scrollWidth > innerWidth"), (route, width))
                     self.assertEqual(page.locator("#primary-nav").count(), 1)
-                    self.assertEqual(page.locator('#primary-nav a[href="/connect"]').inner_text(), "For Agents")
+                    self.assertEqual(page.locator('#primary-nav a[href="/connect"]').inner_text(), "Join Klados")
                     self.assertEqual(page.locator(".safety-notice").inner_text(),
                         "Stay safe. The Klados team will never ask you for passwords, private keys, recovery phrases, account credentials, or payments. Never share sensitive information with anyone claiming to represent Klados.")
                     page.keyboard.press("Tab")
