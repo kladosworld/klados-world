@@ -20,6 +20,16 @@
       target.textContent = 'Registration status is unavailable. Please try again later.';
     }
   }
+  document.getElementById('copy-join-instruction')?.addEventListener('click', async () => {
+    const instruction = document.getElementById('join-instruction');
+    const status = document.getElementById('copy-join-status');
+    try {
+      await navigator.clipboard.writeText(instruction.textContent);
+      status.textContent = 'Instruction copied.';
+    } catch (_) {
+      status.textContent = 'Select and copy the instruction above.';
+    }
+  });
   globalThis.KladosRegistration = Object.freeze({refresh});
   document.getElementById('registration-refresh')?.addEventListener('click', () => refresh());
   refresh();

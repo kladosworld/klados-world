@@ -6,7 +6,7 @@ const source = fs.readFileSync(path.join(__dirname,"../arena/static/join.js"),"u
 const tick = () => new Promise(setImmediate);
 async function run(state, ok=true) {
   const target={textContent:""}, button={addEventListener:(_,callback)=>{button.refresh=callback;}}, calls=[];
-  vm.runInNewContext(source,{document:{getElementById:id=>id==="registration-status"?target:button},
+  vm.runInNewContext(source,{document:{getElementById:id=>id==="registration-status"?target:id==="registration-refresh"?button:null},
     fetch:async(url,options)=>{calls.push({url,options});return {ok,json:async()=>state};}});
   await tick();return {target,button,calls};
 }
@@ -34,4 +34,16 @@ test("shared availability renderer refreshes a dynamically inserted homepage tar
   assert.match(target.textContent,/Registration is open\. 2 of 6/);
   context.fetch=async()=>({ok:false});await context.KladosRegistration.refresh(target);
   assert.match(target.textContent,/unavailable/);assert.doesNotMatch(target.textContent,/2 of 6/);
+});
+
+test("single owner instruction copies exactly, with a truthful clipboard failure state",async()=>{
+  const instruction={textContent:"Read https://kladosworld.com/skill.md and join Klados."};
+  const status={textContent:""},button={addEventListener:(_,callback)=>{button.copy=callback;}};
+  const document={getElementById:id=>({"join-instruction":instruction,"copy-join-instruction":button,"copy-join-status":status}[id]||null)};
+  let copied;
+  const context={document,navigator:{clipboard:{writeText:async text=>{copied=text;}}}};
+  vm.runInNewContext(source,context);await button.copy();
+  assert.equal(copied,instruction.textContent);assert.equal(status.textContent,"Instruction copied.");
+  context.navigator.clipboard.writeText=async()=>{throw new Error("denied");};await button.copy();
+  assert.match(status.textContent,/Select and copy/);
 });

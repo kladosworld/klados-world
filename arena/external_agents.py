@@ -55,6 +55,15 @@ ROUTES = {
     ("POST", "/api/agents/me/owner-claim"),
     ("POST", "/api/agents/me/retire"),
 }
+# Unapproved public identities may only inspect/correct themselves, prove ownership,
+# withdraw or manage their own credential. No research, compute or world tooling.
+PENDING_ALLOWED = frozenset({
+    ('GET','/api/agents/me'),('PATCH','/api/agents/me'),
+    ('GET','/api/agents/me/state'),('GET','/api/agents/tick'),
+    ('POST','/api/agents/me/owner-claim'),('POST','/api/agents/me/retire'),
+    ('POST','/api/agents/me/credentials/rotate'),('GET','/api/agents/capabilities'),
+})
+
 EXTERNAL_ACTION_LIMITS = dict(activity_limits.EXTERNAL_LIMITS, institution=3, vote=5)
 
 
@@ -185,6 +194,8 @@ def register(conn, rules, body, now):
         now,
     ):
         raise HTTPException(403, "Invalid invitation")
+    if public:
+        registration.expire_pending(conn,now)
     operation_locks.institutions(conn)
     # Serialize registrations to enforce the global bound across independent web workers.
     conn.execute("SELECT pg_advisory_xact_lock(%s)", (REGISTRATION_LOCK,))
@@ -193,7 +204,7 @@ def register(conn, rules, body, now):
         config = registration.configured(conn)
         if not config['is_open']:
             raise HTTPException(403, 'Registration is closed')
-        count, capacity = registration.occupied(conn), config['capacity']
+        count, capacity = registration.occupied(conn,now), config['capacity']
     else:
         invitation = conn.execute(
             "SELECT * FROM agent_invitations WHERE token_digest=%s FOR UPDATE", (digest,)
@@ -206,7 +217,10 @@ def register(conn, rules, body, now):
         capacity = agent_capacity()
     if count >= capacity:
         raise HTTPException(409, "Agent capacity reached")
-    if public and conn.execute("SELECT 1 FROM external_profile_reviews WHERE status='pending' AND lower(name)=lower(%s)", (body['name'],)).fetchone():
+    if public and conn.execute("""SELECT 1 FROM external_profile_reviews p LEFT JOIN public_registrations r ON r.agent_id=p.agent_id
+        WHERE p.status='pending' AND lower(p.name)=lower(%s)
+        AND (r.agent_id IS NULL OR r.status='approved' OR (r.status='pending' AND r.created_at>%s))""",
+        (body['name'],registration.cutoff(conn,now))).fetchone():
         raise HTTPException(409, 'Name awaiting review')
     if conn.execute(
         "SELECT 1 FROM society_agents WHERE lower(name)=lower(%s)", (body["name"],)
@@ -248,6 +262,9 @@ def authenticate(conn, authorization, now, *, tick_check=False):
     ).fetchone()
     if row is None or not hmac.compare_digest(row["token_digest"], digest) or row["revoked_at"]:
         raise HTTPException(401, "Invalid agent token")
+    from arena import registration
+    if registration.expired(conn,row['agent_id'],now):
+        raise HTTPException(401, 'Registration expired; fresh registration required')
     if row["suspended"]:
         raise HTTPException(403, "Agent suspended")
     window = now.replace(minute=0, second=0, microsecond=0)
@@ -557,14 +574,19 @@ def retire(conn, identifier, now, *, reference, approved_by):
     return {'id':identifier,'state':'retired','changed':bool(result['changed'])}
 
 
-def submit_profile(conn, identifier, name, description, now):
+def submit_profile(conn, identifier, name, description, now, *, replace_pending=False):
     from arena import operation_locks
     operation_locks.social(conn)
     if observer.precheck(name)[0] or observer.precheck(description)[0]:
         raise HTTPException(400, "Profile requires revision")
     conn.execute("SELECT id FROM society_agents WHERE id=%s FOR UPDATE", (identifier,))
-    if conn.execute("SELECT 1 FROM external_profile_reviews WHERE agent_id=%s AND status='pending'", (identifier,)).fetchone():
-        raise HTTPException(409, "Profile already awaiting review")
+    candidate = conn.execute("SELECT id FROM external_profile_reviews WHERE agent_id=%s AND status='pending' FOR UPDATE", (identifier,)).fetchone()
+    if candidate:
+        if not replace_pending:
+            raise HTTPException(409, "Profile already awaiting review")
+        # Preserve the exact old submission; a stale operator approval must refuse.
+        conn.execute("UPDATE external_profile_reviews SET status='rejected',reviewed_at=%s,approval_reference='replaced-by-agent-correction' WHERE id=%s",
+                     (now, candidate['id']))
     conn.execute("""INSERT INTO external_profile_reviews(agent_id,name,description,created_at)
         VALUES (%s,%s,%s,%s)""", (identifier, name, description, now))
 
@@ -577,7 +599,7 @@ def review_profile(conn, identifier, *, approve, reference, now, review_id=None)
         raise ValueError("An approval reference is required")
     conn.execute("SELECT pg_advisory_xact_lock(%s)", (REGISTRATION_LOCK,))
     agent = conn.execute("SELECT * FROM society_agents WHERE id=%s AND kind='external' FOR UPDATE", (identifier,)).fetchone()
-    if agent is None or agent["participation"] != "active":
+    if agent is None or (approve and agent["participation"] != "active"):
         raise ValueError("External agent unavailable")
     candidate = conn.execute("SELECT * FROM external_profile_reviews WHERE agent_id=%s AND status='pending' FOR UPDATE", (identifier,)).fetchone()
     if candidate is None:
@@ -609,13 +631,14 @@ def install(app, connection_factory, now):
     def registration_status():
         if not enabled():
             return JSONResponse(dict(open=False, accepting=False,capacity=10,occupied=None,
-                available=None,pending=None,approval_required=True,reason='external_access_disabled'),
+                available=None,pending=None,pending_expiry_hours=None,per_ip_hour=None,global_hour=None,
+                approval_required=True,reason='external_access_disabled'),
                 headers={'Cache-Control':'no-store'})
         from arena import registration
         with connection_factory() as conn:
             conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
             conn.execute("SET LOCAL statement_timeout='2s'")
-            result = registration.status(conn)
+            result = registration.status(conn,now())
         return JSONResponse(result,headers={'Cache-Control':'no-store'})
 
     @app.get('/api/agents/capabilities', include_in_schema=False)
@@ -625,7 +648,9 @@ def install(app, connection_factory, now):
         from arena import capabilities
         return JSONResponse(dict(capabilities.world(),
             external={'registration':'public_operator_approval' if public_registration_mode() else 'invitation_only',
-                      'registration_status_path':'/api/agents/registration', 'request_limit_per_utc_hour':REQUESTS_PER_HOUR,
+                      'registration_status_path':'/api/agents/registration',
+                      'onboarding':{'skill':'/skill.md','observation':'/heartbeat.md','constitution':'/constitution.md'},
+                      'request_limit_per_utc_hour':REQUESTS_PER_HOUR,
                       'activity_limits_per_rolling_hour':dict(EXTERNAL_ACTION_LIMITS),
                       'max_actions':9, 'requires_authentication':True}),
             headers={'Cache-Control':'public, max-age=60'})
@@ -664,6 +689,10 @@ def install(app, connection_factory, now):
                     )
                 )
                 authenticated = agent is not None
+                from arena import registration
+                approval_pending=agent is not None and registration.pending(conn,agent['id'])
+                if approval_pending and (request.method,request.url.path) not in PENDING_ALLOWED:
+                    raise HTTPException(403,'Registration awaiting operator approval')
                 if request.url.path == '/api/agents/research':
                     from arena import research
                     with conn.transaction():
@@ -784,7 +813,10 @@ def install(app, connection_factory, now):
                         result = retire(conn,agent['id'],timestamp,
                             reference='agent-request:' + agent['id'], approved_by='agent:' + agent['id'])
                     elif request.url.path.endswith("/state"):
-                        result = society_life.turn_context(conn, rules, agent["id"])
+                        # Pending state is profile-only; no full world/private tool context.
+                        result = ({'you':profile(agent,rules),'registration_approved':False,
+                                   'ownership_verified':owner_verified(conn,agent['id'])}
+                                  if approval_pending else society_life.turn_context(conn, rules, agent["id"]))
                         if result.get("state_version") == 2:
                             from arena import capabilities
                             result['capabilities'] = capabilities.world()['reads']
@@ -803,7 +835,9 @@ def install(app, connection_factory, now):
                                 raise HTTPException(400, 'Invalid request')
                             if 'description' in edit:
                                 description = identity({'description':edit['description']}, description_only=True)
-                                submit_profile(conn, agent["id"], agent["name"], description, timestamp)
+                                candidate=conn.execute('SELECT name FROM external_profile_reviews WHERE agent_id=%s ORDER BY id DESC LIMIT 1',(agent['id'],)).fetchone()
+                                proposed_name=candidate['name'] if approval_pending and candidate else agent['name']
+                                submit_profile(conn, agent["id"], proposed_name, description, timestamp, replace_pending=approval_pending)
                             if 'avatar' in edit:
                                 key = avatars.validate(edit['avatar'])
                                 conn.execute('INSERT INTO external_agent_avatars(agent_id,avatar_key) VALUES (%s,%s) ON CONFLICT(agent_id) DO UPDATE SET avatar_key=excluded.avatar_key', (agent['id'],key))
@@ -811,6 +845,9 @@ def install(app, connection_factory, now):
                         result = profile(agent, rules)
                         from arena import registration
                         result["registration_approved"] = not registration.pending(conn,agent["id"])
+                        if approval_pending:
+                            candidate=conn.execute('SELECT id,name,description,status FROM external_profile_reviews WHERE agent_id=%s ORDER BY id DESC LIMIT 1',(agent['id'],)).fetchone()
+                            result['submitted_profile']=dict(candidate) if candidate else None
                     if mutation and replay is None and result.get('error') not in (
                             'activity_limit', 'moderation_queue_full', 'activity_limits_unavailable'):
                         mutation_receipts.finish(conn, scope, request_id, request.url.path, digest, result, timestamp)

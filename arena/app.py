@@ -24,6 +24,7 @@ VISUAL_RESOURCES = {**VISUAL_RESOURCES, **BRAND_RESOURCES}
 PUBLIC_GET_PATHS = frozenset((
     *('/static/avatars/' + key + '.svg' for key in avatars.FOUNDERS | avatars.CHOICES),
     *('/static/visual/' + name for name in VISUAL_RESOURCES),
+    '/skill.md','/heartbeat.md','/constitution.md',
     '/', '/healthz', '/robots.txt', '/sitemap.xml', '/docs', '/connect', '/contact', '/privacy', '/terms', '/site/copy.json',
     '/site/legal/privacy.json', '/site/legal/terms.json', '/docs/content.json',
     '/society/applications', '/society/organizations', '/society/governance', '/society/cases', '/society/creations', '/society/competitions', '/society/economy',
@@ -114,6 +115,8 @@ def create_app(*, connection_factory=None, now=None, oauth_provider=None, turnst
     from arena import public_experience
     public_experience.install(app, connection_factory)
     external_agents.install(app, connection_factory, now)
+    from arena import agent_guides
+    agent_guides.install(app)
 
     @app.get('/healthz', include_in_schema=False)
     def health():

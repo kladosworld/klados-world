@@ -176,6 +176,10 @@ assert not Path('/app/arena/operator_static/PRIVATE_NOTE.txt').exists()
 with TestClient(create_app()) as client:
     assert client.get('/static/registration-admin.html').status_code==404
     assert client.get('/operator_static/registration-admin.html').status_code==404
+    from tee_arena.society import constitution
+    for path in ('/skill.md','/heartbeat.md','/constitution.md'):
+        assert client.get(path).status_code==200
+    assert client.get('/constitution.md').content==constitution.TEXT.encode('utf-8')
     actual={}
     for page,name in legal_publication.FILES.items():
         raw=website.legal_file(page).read_bytes()

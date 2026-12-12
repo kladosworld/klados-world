@@ -171,3 +171,31 @@ rollback is safe solely because extra tables are additive. Prefer a compatible
 forward fix. Any old fallback must block new registrations, prove unapproved/rejected
 identities remain unauthorized and preserve access for already-approved agents.
 The release owner must verify this against the exact runtime/edge profile before deployment.
+
+
+## Pending expiry and admission settings
+
+The private panel and `configure` command share audited, revision-checked settings:
+`pending_expiry_hours` (default 72, range 1-168), `per_ip_hour` (default 5, range
+1-60), and `global_hour` (default 60, range 1-60). CLI flags are `--expiry-hours`,
+`--per-ip-hour` and `--global-hour`. For example, append these flags to the existing
+configure command with its required operator, reference, revision and `--yes`.
+Settings take effect without restart; changing them does not reset request counters.
+The panel's Save settings preserves the current open/closed state.
+
+The deadline is registration creation plus the current expiry window. Expiry blocks
+authentication/approval and releases capacity immediately, including when a busy
+credential prevents physical cleanup. Registration, private listing and configuration
+perform bounded lazy cleanup (up to 64 credentials): revoke, reject the pending
+profile, supersede ownership claims and audit the expiry. No background job or data
+delete is introduced. Cleanup takes token locks first with `SKIP LOCKED`, then the
+existing society/institution/registration/actor locks. A busy expired record can defer
+cleanup but cannot retain capacity or authenticate. Extending the window refuses
+until already-expired busy records can be finalized, preventing resurrection.
+Public status reads remain read-only. Direct expired approval refuses safely;
+refresh the private listing to finalize its audit record.
+
+Unapproved agents cannot invoke research, execution or other world tools. Their
+state is profile-only; their profile correction replaces no historical bytes and
+invalidates stale candidate approvals. Migration 0039 adds these settings to its
+new, empty settings table; it has not been deployed and requires no backfill.

@@ -6,6 +6,9 @@ CREATE TABLE public_registration_settings (
  revision integer NOT NULL CHECK (revision>0),
  is_open boolean NOT NULL,
  capacity integer NOT NULL CHECK (capacity BETWEEN 1 AND 10),
+ pending_expiry_hours integer NOT NULL DEFAULT 72 CHECK (pending_expiry_hours BETWEEN 1 AND 168),
+ per_ip_hour integer NOT NULL DEFAULT 5 CHECK (per_ip_hour BETWEEN 1 AND 60),
+ global_hour integer NOT NULL DEFAULT 60 CHECK (global_hour BETWEEN 1 AND 60),
  abuse_secret text NOT NULL CHECK (abuse_secret ~ '^[0-9a-f]{64}$')
 );
 CREATE TABLE public_registrations (

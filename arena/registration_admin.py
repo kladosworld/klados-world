@@ -26,6 +26,9 @@ from arena import db, registration
 
 
 SAFE_ADMIN_ERRORS = {
+    'Expired registrations are being finalized; retry after refresh':'Expired registrations are being finalized. Refresh and retry the setting change.',
+    'Registration expired; a fresh registration is required':'Registration expired. The applicant must register again.',
+    'Registration expiry or rate limit is outside its permitted range':'Use expiry 1-168 hours and hourly limits 1-60.',
     'Registration settings changed; inspect current revision': 'Settings changed. Refresh the console and inspect the current revision.',
     'Profile review changed; inspect the current candidate': 'Profile changed. Refresh and review the current profile before approval.',
     'Owner or agent already has a verified binding': 'Owner or agent already has a verified binding. Inspect the existing identity.',
@@ -52,11 +55,12 @@ def perform(conn, body, now):
     if type(body.get('apply',False)) is not bool:
         raise ValueError('Explicit boolean apply required')
     if operation=='configure':
-        if set(body)-common-{'is_open','capacity','expected_revision'}:
+        if set(body)-common-{'is_open','capacity','expected_revision','pending_expiry_hours','per_ip_hour','global_hour'}:
             raise ValueError('Unknown settings field')
         return registration.configure(conn,is_open=body.get('is_open'),capacity=body.get('capacity'),
             expected_revision=body.get('expected_revision'),reference=body.get('reference'),
-            approved_by=body.get('approved_by'),now=now,apply=body.get('apply',False))
+            approved_by=body.get('approved_by'),now=now,apply=body.get('apply',False),
+            pending_expiry_hours=body.get('pending_expiry_hours'),per_ip_hour=body.get('per_ip_hour'),global_hour=body.get('global_hour'))
     if set(body)-common-{'agent_id','review_id','owner_id','attest'}:
         raise ValueError('Unknown decision field')
     if not isinstance(body.get('agent_id'),str) or not 1<=len(body['agent_id'])<=100:
@@ -174,7 +178,7 @@ def create_admin_app(*, secret=None, connection_factory=None, now=None,
             with connect() as conn:
                 conn.execute("SET LOCAL lock_timeout='2s'")
                 conn.execute("SET LOCAL statement_timeout='5s'")
-                return JSONResponse(registration.listing(conn) if body is None else perform(conn,body,now()))
+                return JSONResponse(registration.listing(conn,now()) if body is None else perform(conn,body,now()))
         except UniqueViolation:
             return JSONResponse({"detail":"Owner or profile already bound; inspect current state"},status_code=409)
         except ValueError as error:
@@ -221,6 +225,9 @@ def main(argv=None):
     group.add_argument('--close',dest='is_open',action='store_false')
     parser.set_defaults(is_open=None)
     parser.add_argument('--capacity',type=int)
+    parser.add_argument('--expiry-hours',dest='pending_expiry_hours',type=int)
+    parser.add_argument('--per-ip-hour',type=int)
+    parser.add_argument('--global-hour',type=int)
     parser.add_argument('--expected-revision',type=int)
     parser.add_argument('--reference')
     parser.add_argument('--operator',dest='approved_by')
@@ -236,14 +243,14 @@ def main(argv=None):
         uvicorn.run(app,host='127.0.0.1',port=args.port,access_log=False)
         return 0
     body=vars(args).copy();body.pop('port')
-    for key in ('is_open','capacity','expected_revision') if args.operation!='configure' else ('agent_id','review_id','owner_id','attest'):
+    for key in ('is_open','capacity','expected_revision','pending_expiry_hours','per_ip_hour','global_hour') if args.operation!='configure' else ('agent_id','review_id','owner_id','attest'):
         body.pop(key,None)
     try:
         with db.connect_web(os.environ['ARENA_DATABASE_URL']) as conn:
             conn.execute("SET LOCAL lock_timeout='2s'")
             conn.execute("SET LOCAL statement_timeout='5s'")
             if args.operation in ('status','alerts'):
-                result=registration.listing(conn)
+                result=registration.listing(conn,datetime.now(timezone.utc))
                 if args.operation=='alerts':
                     result={k:result[k] for k in ('pending_count','attention_required')}
             else:

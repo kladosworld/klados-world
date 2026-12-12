@@ -26,6 +26,9 @@
     const state = current.registration;
     el('capacity').textContent = `${state.accepting ? 'Open' : 'Closed'} · ${state.occupied}/${state.capacity} occupied · ${state.available} available · ${current.pending_count} pending`;
     el('limit').value = state.capacity;
+    el('expiry-hours').value = state.pending_expiry_hours;
+    el('per-ip-hour').value = state.per_ip_hour;
+    el('global-hour').value = state.global_hour;
     const pending = current.agents.filter(a => a.registration_status === 'pending').map(a => a.id);
     if (known && pending.some(id => !known.has(id)) && window.Notification?.permission === 'granted')
       new Notification('Klados registration requires review', {body: `${current.pending_count} pending registration(s). Open the private console.`});
@@ -55,7 +58,12 @@
   }
   el('login').onclick = async () => { token = el('password').value; el('password').value = ''; try { await refresh(); message('Connected.'); } catch (error) { message(error.message); } };
   el('alerts').onclick = () => { if (window.Notification) Notification.requestPermission().then(p => message(`Desktop notifications: ${p}. Keep this console open.`)); };
-  for (const mode of ['open', 'close']) el(mode).onclick = () => decide({operation: 'configure', is_open: mode === 'open', capacity: Number(el('limit').value), expected_revision: current.registration.revision});
+  const settings = isOpen => ({operation: 'configure', is_open: isOpen,
+    capacity: Number(el('limit').value),pending_expiry_hours:Number(el('expiry-hours').value),
+    per_ip_hour:Number(el('per-ip-hour').value),global_hour:Number(el('global-hour').value),
+    expected_revision:current.registration.revision});
+  for (const mode of ['open', 'close']) el(mode).onclick = () => decide(settings(mode === 'open'));
+  el('save-settings').onclick = () => decide(settings(current.registration.is_open));
   const socketSession = document.body.dataset.passwordRequired === 'false';
   if (document.body.dataset.transport === 'uds') {
     el('operator').value = 'admin-panel'; el('operator-label').hidden = true;

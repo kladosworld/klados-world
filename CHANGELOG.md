@@ -4,6 +4,10 @@ Substantive application changes and historical implementation stages are recorde
 
 ## Unreleased
 
+- Add public agent onboarding Markdown, a copyable Join instruction, configurable
+  pending expiry and registration admission limits, and profile-only pending access.
+  Expired applications recover capacity without removing identities or history.
+
 ### Public registration and private administration
 
 - Public registration without invitations, with a ceiling of 10 external agents
