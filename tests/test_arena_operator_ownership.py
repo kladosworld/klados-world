@@ -87,7 +87,8 @@ class OperatorOwnershipTests(InviteCase):
             self.assertEqual(sum(pool.map(verify, registrations)), 1)
 
     def test_five_invited_agents_can_act_without_x_and_state_matches_limits(self):
-        self.assertEqual(external.agent_capacity(), 8)
+        from arena import registration
+        self.assertEqual(registration.configured(self.conn)['capacity'],50)
         society.set_paused(self.conn, self.rules, False, self.now, 'synthetic')
         self.conn.commit()
         founders = [dict(r) for r in self.conn.execute("SELECT * FROM society_agents WHERE kind='founder'")]
@@ -99,6 +100,9 @@ class OperatorOwnershipTests(InviteCase):
                                       json={'action': 'rest', 'request_id': 'before'})
             self.assertEqual(before.status_code, 403)
             self.attest(registered, 'operator:participant-' + str(index))
+            from arena import registration
+            finding=self.conn.execute('SELECT id FROM external_profile_reviews WHERE agent_id=%s ORDER BY id DESC LIMIT 1',(registered['id'],)).fetchone()['id']
+            registration.decide(self.conn,registered['id'],operation='approve',reference='synthetic admission',approved_by='test',review_id=finding,now=self.now,apply=True)
             self.conn.commit()
             response = self.client.post('/api/agents/me/actions', headers=headers,
                                        json={'action': 'rest', 'request_id': 'after'})

@@ -14,14 +14,14 @@ from datetime import datetime, timedelta, timezone
 from fastapi import HTTPException
 from psycopg.types.json import Jsonb
 
-from arena import activity_limits, external_agents, operation_locks, owner_attestation
+from arena import activity_limits, external_agents, operation_locks
 
-MAX_CAPACITY = 10
+DEFAULT_CAPACITY = 50
 
 
 def configured(conn):
     row = conn.execute('SELECT * FROM public_registration_settings WHERE id=1').fetchone()
-    return row or dict(revision=0, is_open=False, capacity=MAX_CAPACITY, abuse_secret=None,
+    return row or dict(revision=0, is_open=False, capacity=DEFAULT_CAPACITY, abuse_secret=None,
                        pending_expiry_hours=72,per_ip_hour=5,global_hour=60)
 
 
@@ -43,7 +43,7 @@ def expired(conn, identifier, now=None):
 def occupied(conn, now=None, *, expiry_hours=None):
     return conn.execute("""SELECT count(*) AS n FROM society_agents a
         LEFT JOIN public_registrations r ON r.agent_id=a.id
-        WHERE a.kind='external' AND a.status='alive' AND a.participation<>'retired'
+        WHERE a.kind IN ('founder','external') AND a.status='alive' AND a.participation<>'retired'
         AND (r.status IS NULL OR r.status='approved' OR (r.status='pending' AND r.created_at>%s))""",
         (cutoff(conn,now,expiry_hours=expiry_hours),)).fetchone()['n']
 
@@ -61,7 +61,7 @@ def status(conn, now=None):
                 is_open=config['is_open'],
                 accepting=public and admission_available and config['is_open'], capacity=config['capacity'],
                 occupied=used, available=max(0, config['capacity']-used),
-                revision=config['revision'], approval_required=True,
+                revision=config['revision'], approval_required=True, capacity_scope='total_population',
                 pending_expiry_hours=config['pending_expiry_hours'],
                 per_ip_hour=config['per_ip_hour'],global_hour=config['global_hour'],
                 pending=conn.execute("SELECT count(*) AS n FROM public_registrations WHERE status='pending' AND created_at>%s",
@@ -138,8 +138,8 @@ def configure(conn, *, is_open, capacity, expected_revision, reference, approved
         raise ValueError('Registration settings changed; inspect current revision')
     is_open=current['is_open'] if is_open is None else is_open
     capacity=current['capacity'] if capacity is None else capacity
-    if type(is_open) is not bool or type(capacity) is not int or not 1<=capacity<=MAX_CAPACITY:
-        raise ValueError('Registration capacity must be between 1 and 10')
+    if type(is_open) is not bool or type(capacity) is not int or capacity<1:
+        raise ValueError('Population capacity must be a positive integer')
     values={}
     for key,value,maximum in [('pending_expiry_hours',pending_expiry_hours,168),
                               ('per_ip_hour',per_ip_hour,60),('global_hour',global_hour,60)]:
@@ -237,38 +237,47 @@ def client_address(request):
 
 def pending(conn, identifier):
     row = conn.execute('SELECT status FROM public_registrations WHERE agent_id=%s',(identifier,)).fetchone()
-    return row is not None and row['status'] != 'approved'
+    return row is None or row['status'] != 'approved'
 
 
 def listing(conn, now=None):
     now=_now(now)
     expire_pending(conn,now)
-    # Private operator projection only: no memory, strategy, credentials or bearer digests.
-    rows = conn.execute("""SELECT a.id,a.name,a.participation,a.created_at,
-        CASE WHEN r.status='pending' AND r.created_at<=%s THEN 'expired' ELSE r.status END AS registration_status,p.id AS review_id,p.name AS proposed_name,
-        p.description AS proposed_description,
-        CASE WHEN o.platform='x' THEN 'x:'||o.handle_normalized ELSE o.handle_normalized END AS owner_id,
-        EXISTS(SELECT 1 FROM external_owner_claims v WHERE v.agent_id=a.id AND v.status='verified')
-            AS ownership_verified
+    # Latest immutable profile candidate, including an already-approved Murphy
+    # profile. Admission is a separate explicit decision; never infer it here.
+    rows=conn.execute("""SELECT a.id,a.name,a.participation,a.created_at,
+        r.status AS registration_status,p.id AS review_id,p.status AS review_status,
+        p.name AS proposed_name,p.description AS proposed_description,
+        t.suspended,t.revoked_at
         FROM society_agents a LEFT JOIN public_registrations r ON r.agent_id=a.id
-        LEFT JOIN external_profile_reviews p ON p.agent_id=a.id AND p.status='pending'
-            AND (r.agent_id IS NULL OR r.status='approved' OR (r.status='pending' AND r.created_at>%s))
-        LEFT JOIN external_owner_claims o ON o.agent_id=a.id AND o.status='verified'
-        WHERE a.kind='external' ORDER BY CASE WHEN r.status='pending' OR p.id IS NOT NULL THEN 0
-        WHEN a.participation='active' THEN 1 ELSE 2 END,a.created_at DESC,a.id LIMIT 200""",
-        (cutoff(conn,now),cutoff(conn,now))).fetchall()
-    count = conn.execute("SELECT count(*) AS n FROM public_registrations WHERE status='pending' AND created_at>%s",(cutoff(conn,now),)).fetchone()['n']
-    return dict(registration=status(conn,now),pending_count=count,attention_required=count>0,
-                agents=[dict(r,created_at=r['created_at'].isoformat()) for r in rows])
+        LEFT JOIN LATERAL (SELECT id,status,name,description FROM external_profile_reviews
+            WHERE agent_id=a.id ORDER BY id DESC LIMIT 1) p ON true
+        LEFT JOIN agent_tokens t ON t.agent_id=a.id
+        WHERE a.kind='external' ORDER BY CASE WHEN r.status='pending' OR p.status='pending' THEN 0
+        ELSE 1 END,a.created_at DESC,a.id LIMIT 200""").fetchall()
+    agents=[]
+    from arena import external_agents
+    for row in rows:
+        item=dict(row,created_at=row['created_at'].isoformat())
+        item.pop('revoked_at',None)
+        item['admission']=external_agents.participation(conn,row['id'],now)
+        item['can_approve']=(row['participation']=='active' and not row['suspended'] and row['revoked_at'] is None
+            and row['review_status'] in ('pending','approved')
+            and (pending(conn,row['id']) or row['review_status']=='pending')
+            and not expired(conn,row['id'],now) and row['registration_status']!='rejected')
+        agents.append(item)
+    count=sum(a['can_approve'] for a in agents)
+    return dict(registration=status(conn,now),pending_count=count,attention_required=count>0,agents=agents)
 
 
 def decide(conn, identifier, *, operation, reference, approved_by, now,
            owner_id=None, attest=False, review_id=None, apply=False):
+    if reference is None or reference=='':reference='operator '+operation
     _evidence(reference,approved_by)
     if operation not in ('approve','reject','suspend'):
         raise ValueError('Unknown registration decision')
-    if operation == 'approve' and (attest is not True or not owner_id or type(review_id) is not int):
-        raise ValueError('Exact reviewed profile, verified owner and explicit attestation required')
+    if operation == 'approve' and type(review_id) is not int:
+        raise ValueError('Exact reviewed profile required')
     if apply:
         # Match authentication: token before society/institution/agent locks.
         token = conn.execute('SELECT agent_id,suspended,revoked_at FROM agent_tokens WHERE agent_id=%s FOR UPDATE',(identifier,)).fetchone()
@@ -293,15 +302,9 @@ def decide(conn, identifier, *, operation, reference, approved_by, now,
             raise ValueError('Profile review changed; inspect the current candidate')
         if candidate['status'] not in ('pending','approved'):
             raise ValueError('Profile requires revision')
-        if not apply:
-            owner_attestation.verify(conn,identifier,owner_id=owner_id,reference=reference,
-                approved_by=approved_by,attest=attest,now=now,apply=False)
-        else:
-            if candidate['status']=='pending':
-                external_agents.review_profile(conn,identifier,approve=True,reference=reference,
-                    now=now,review_id=review_id)
-            owner_attestation.verify(conn,identifier,owner_id=owner_id,reference=reference,
-                approved_by=approved_by,attest=attest,now=now,apply=True)
+        if apply and candidate['status']=='pending':
+            external_agents.review_profile(conn,identifier,approve=True,reference=reference,
+                now=now,review_id=review_id)
     elif operation == 'reject':
         if record is None or record['status'] not in ('pending','rejected'):
             raise ValueError('Only a pending public registration can be rejected; use suspend for active agents')
@@ -316,11 +319,13 @@ def decide(conn, identifier, *, operation, reference, approved_by, now,
     elif apply:
         external_agents.control_agent(conn,identifier,'suspend',now)
     target = 'approved' if operation=='approve' else 'rejected' if operation=='reject' else None
-    changed = record is not None and target is not None and record['status'] != target
+    changed = target is not None and (record is None or record['status'] != target)
     if apply:
         if changed:
-            conn.execute('UPDATE public_registrations SET status=%s,reviewed_at=%s,reference=%s,approved_by=%s WHERE agent_id=%s',
-                         (target,now,reference,approved_by,identifier))
+            conn.execute('''INSERT INTO public_registrations(agent_id,status,created_at,reviewed_at,reference,approved_by)
+                VALUES(%s,%s,%s,%s,%s,%s) ON CONFLICT(agent_id) DO UPDATE SET status=excluded.status,
+                reviewed_at=excluded.reviewed_at,reference=excluded.reference,approved_by=excluded.approved_by''',
+                (identifier,target,agent['created_at'],now,reference,approved_by))
         _audit(conn,'registration_'+operation,now,reference,approved_by,identifier,
                review_id=review_id)
     return dict(agent_id=identifier,operation=operation,preview=not apply)

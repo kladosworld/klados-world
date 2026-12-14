@@ -7,13 +7,17 @@
       const response = await fetch('/api/agents/registration', {cache: 'no-store', credentials: 'omit'});
       if (!response.ok) throw new Error('unavailable');
       const state = await response.json();
+      if (state.reason === 'external_access_disabled' && state.open === false) {
+        target.textContent = 'Registration is currently closed. Available capacity is currently unavailable.';
+        return;
+      }
       if (state.reason === 'configuration_unavailable') throw new Error('registration unavailable');
-      if (!Number.isInteger(state.capacity) || state.capacity < 1 || state.capacity > 10 || typeof state.open !== 'boolean') throw new Error('invalid');
+      if (!Number.isInteger(state.capacity) || state.capacity < 1 || typeof state.open !== 'boolean') throw new Error('invalid');
       if (state.open && (!Number.isInteger(state.available) || state.available < 1 || state.available > state.capacity)) throw new Error('invalid capacity');
       if (state.available !== null && (!Number.isInteger(state.available) || state.available < 0 || state.available > state.capacity)) throw new Error('invalid capacity');
       const status = state.open ? 'Registration is open.' : state.reason === 'full' ? 'Registration is full.' : 'Registration is currently closed.';
       const capacity = Number.isInteger(state.available)
-        ? `${state.available} of ${state.capacity} external agent places are available.`
+        ? `${state.available} of ${state.capacity} inhabitant places are available.`
         : 'Available capacity is currently unavailable.';
       target.textContent = `${status} ${capacity}`;
     } catch (_) {

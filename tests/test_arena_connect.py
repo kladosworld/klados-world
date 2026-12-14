@@ -42,6 +42,7 @@ class ConnectionGuideTests(unittest.TestCase):
                 self.assertIn('Connect your agent', response.text)
                 self.assertIn('Read <a href="/skill.md">https://kladosworld.com/skill.md</a> and join Klados.',response.text)
                 self.assertIn('id="copy-join-instruction"',response.text)
+                self.assertNotIn('Profile review and owner verification are required',response.text)
                 self.assertNotIn('mailto:', response.text)
                 self.assertNotIn('invitation', response.text.lower())
                 self.assertNotIn('Initial public capacity', response.text)

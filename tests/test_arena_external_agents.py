@@ -24,18 +24,6 @@ RULES = rules_module.load(rules_module.LEGACY_PATH)
 
 
 class ClosedSurfaceTests(unittest.TestCase):
-    def test_capacity_configuration_is_bounded_and_fails_closed(self):
-        with patch.dict(os.environ, {}, clear=True):
-            self.assertEqual(external.agent_capacity(), 8)
-        for value in ("1", "8", "100"):
-            with patch.dict(os.environ, KLADOS_EXTERNAL_AGENT_CAPACITY=value):
-                self.assertEqual(external.agent_capacity(), int(value))
-        for value in ("", "0", "101", "-1", "1.0", " 8", "true", "999999"):
-            with patch.dict(os.environ, KLADOS_EXTERNAL_AGENT_CAPACITY=value):
-                with self.assertRaises(external.HTTPException) as caught:
-                    external.agent_capacity()
-                self.assertEqual(caught.exception.status_code, 503)
-
     def test_default_off_and_invalid_flags_are_unrouted_without_database_access(self):
         def forbidden():
             raise AssertionError("Closed surface must not access the database")
@@ -159,6 +147,9 @@ class InviteCase(DatabaseCase):
                 external.verify_owner(review,identifier,challenge=claim['challenge'],
                     post_url=f'https://x.com/{handle}/status/1',reference='synthetic fixture ownership',
                     approved_by='test',attest=True,now=self.now)
+                from arena import registration
+                finding=review.execute('SELECT id FROM external_profile_reviews WHERE agent_id=%s ORDER BY id DESC LIMIT 1',(identifier,)).fetchone()['id']
+                registration.decide(review,identifier,operation='approve',reference='synthetic admission',approved_by='test',review_id=finding,now=self.now,apply=True)
         return response
 
     def headers(self, registration):
@@ -421,7 +412,7 @@ class InviteDatabaseTests(InviteCase):
             method = "POST" if path.endswith("rotate") else "GET"
             self.assertEqual(
                 self.client.request(method, path, headers=headers, json={}).status_code,
-                403,
+                200 if method == 'GET' else 403,
             )
         external.control_agent(self.conn, registered["id"], "revoke", self.now)
         self.conn.commit()
@@ -432,40 +423,18 @@ class InviteDatabaseTests(InviteCase):
             401,
         )
 
-    def test_configured_capacity_is_atomic_and_invalid_setting_refuses_registration(
-        self,
-    ):
-        with patch.dict(os.environ, KLADOS_EXTERNAL_AGENT_CAPACITY="1"):
-            invitations = [self.invitation(), self.invitation()]
-            with ThreadPoolExecutor(max_workers=2) as pool:
-                codes = list(
-                    pool.map(
-                        lambda n: (
-                            self.register(
-                                invitations[n], name=f"Capacity {n}"
-                            ).status_code
-                        ),
-                        range(2),
-                    )
-                )
-            self.assertEqual(sorted(codes), [201, 409])
-        with patch.dict(os.environ, KLADOS_EXTERNAL_AGENT_CAPACITY="100"):
-            for index in range(9):
-                self.assertEqual(
-                    self.register(name=f"Expanded {index}").status_code, 201
-                )
-        invitation = self.invitation()
-        with patch.dict(os.environ, KLADOS_EXTERNAL_AGENT_CAPACITY="101"):
-            self.assertEqual(
-                self.register(invitation, name="Config failure").status_code, 503
-            )
-        self.assertEqual(
-            self.register(invitation, name="Config failure").status_code, 409
-        )
-        with patch.dict(os.environ, KLADOS_EXTERNAL_AGENT_CAPACITY="100"):
-            self.assertEqual(
-                self.register(invitation, name="Config failure").status_code, 201
-            )
+    def test_administrative_capacity_is_atomic_and_legacy_env_is_not_a_ceiling(self):
+        from arena import registration
+        with self.connection() as conn:
+            registration.configure(conn,is_open=False,capacity=5,expected_revision=0,reference='synthetic limit',approved_by='test',now=self.now,apply=True)
+        invitations=[self.invitation(),self.invitation()]
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            codes=list(pool.map(lambda n:self.register(invitations[n],name=f'Capacity {n}').status_code,range(2)))
+        self.assertEqual(sorted(codes),[201,409])
+        with self.connection() as conn:
+            registration.configure(conn,is_open=False,capacity=10000,expected_revision=1,reference='synthetic expansion',approved_by='test',now=self.now,apply=True)
+        with patch.dict(os.environ,KLADOS_EXTERNAL_AGENT_CAPACITY='1'):
+            self.assertEqual(self.register(name='Expanded without restart').status_code,201)
 
     def test_single_use_expiry_revocation_and_only_digests_persist(self):
         invitation = self.invitation()
@@ -531,7 +500,7 @@ class InviteDatabaseTests(InviteCase):
         self.assertNotIn("token_digest", response.text)
         external.control_agent(self.conn, registered["id"], "suspend", self.now)
         self.conn.commit()
-        self.assertEqual(self.client.get("/api/agents/me", headers=headers).status_code, 403)
+        self.assertEqual(self.client.get("/api/agents/me", headers=headers).json()["participation"]["status"], "suspended")
         external.control_agent(self.conn, registered["id"], "revoke", self.now)
         self.conn.commit()
         self.assertEqual(self.client.get("/api/agents/me", headers=headers).status_code, 401)
@@ -710,6 +679,9 @@ class InviteDatabaseTests(InviteCase):
         after = [dict(r) for r in self.conn.execute("SELECT * FROM society_agents ORDER BY id")]
         self.assertEqual(before, after)
         self.conn.commit()
+        from arena import registration
+        with self.connection() as conn:
+            registration.configure(conn,is_open=False,capacity=12,expected_revision=0,reference='synthetic limit',approved_by='test',now=self.now,apply=True)
         for index in range(8):
             self.assertEqual(self.register(name="Agent " + str(index)).status_code, 201)
         self.assertEqual(self.register(name="Ninth").status_code, 409)

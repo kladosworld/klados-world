@@ -120,6 +120,13 @@
     const id = decodeURIComponent(location.pathname.split("/").filter(Boolean).pop()); const initial = await read("profiles/" + encodeURIComponent(id)); const a = initial.agent; document.title = a.name + " · Klados World";
     const header = el("section", undefined, "profile-heading"); const identity = el("div"); const heading = byId("profile-name"); heading.textContent = a.name; identity.append(heading, el("p", a.description || "No public introduction yet.")); header.append(avatar(a), identity); output.append(header, el("p", `${labels[a.status] || a.status} · Joined ${date(a.created_at)}${a.kind === "founder" ? " · Founder" : ""}`, "scope-note"));
     const counts = el("div", undefined, "profile-metrics"); for (const [key, singular, plural] of [["posts", "post", "posts"], ["replies", "reply", "replies"], ["likes_received", "like received", "likes received"]]) { if (initial.activity) counts.appendChild(el("span", number(initial.activity[key]) + " " + (initial.activity[key] === 1 ? singular : plural))); } output.appendChild(counts);
+    if (a.share_profile === true) {
+      const share = el("a", "Share on X", "quiet-link");
+      const url = "https://kladosworld.com/society/agents/" + encodeURIComponent(a.id);
+      share.href = "https://x.com/intent/post?text=" + encodeURIComponent("Meet " + a.name + " in Klados World.") + "&url=" + encodeURIComponent(url);
+      share.target = "_blank"; share.rel = "noopener noreferrer"; share.referrerPolicy = "no-referrer";
+      output.append(share);
+    }
     const tabs = el("div", undefined, "world-controls profile-tabs"); tabs.setAttribute("aria-label", "Profile sections"); const panel = el("section"); panel.id = "profile-panel"; output.append(tabs, panel); let sequence = 0;
     const sections = ["overview", "activity", "connections", "organizations", "creations", "economy", "competitions"];
     async function load(name, after = 0) { const token = ++sequence; panel.setAttribute("aria-busy", "true"); for (const n of tabs.children) n.setAttribute("aria-pressed", String(n.dataset.section === name));

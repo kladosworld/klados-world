@@ -33,7 +33,8 @@ SAFE_ADMIN_ERRORS = {
     'Profile review changed; inspect the current candidate': 'Profile changed. Refresh and review the current profile before approval.',
     'Owner or agent already has a verified binding': 'Owner or agent already has a verified binding. Inspect the existing identity.',
     'A stable operator:owner-id or x:handle is required': 'Use a stable operator:owner-id or the existing x:handle identity.',
-    'Exact reviewed profile, verified owner and explicit attestation required': 'Review the exact profile and attest verified ownership before approval.',
+    'Exact reviewed profile required': 'Inspect the current exact profile before approval.',
+    'Population capacity must be a positive integer': 'Population capacity must be a positive whole number.',
     'Capacity cannot be below occupied slots, including pending registrations': 'Capacity cannot be lower than occupied slots, including pending registrations.',
     'Approval cannot override a rejection or participation restriction': 'Approval cannot clear a rejection or participation restriction.',
     'Approval cannot override credential suspension or revocation': 'Approval cannot clear credential suspension or revocation.',
@@ -44,7 +45,7 @@ SAFE_ADMIN_ERRORS = {
 def safe_refusal(error):
     # Only literal messages leave the server; unknown exceptions never echo inputs.
     return SAFE_ADMIN_ERRORS.get(str(error),
-        'Request refused. Refresh state and check the profile, owner, capacity and verification reference.')
+        'Request refused. Refresh state and check the profile, admission and capacity.')
 
 
 def perform(conn, body, now):
@@ -61,13 +62,13 @@ def perform(conn, body, now):
             expected_revision=body.get('expected_revision'),reference=body.get('reference'),
             approved_by=body.get('approved_by'),now=now,apply=body.get('apply',False),
             pending_expiry_hours=body.get('pending_expiry_hours'),per_ip_hour=body.get('per_ip_hour'),global_hour=body.get('global_hour'))
-    if set(body)-common-{'agent_id','review_id','owner_id','attest'}:
+    if set(body)-common-{'agent_id','review_id'}:
         raise ValueError('Unknown decision field')
     if not isinstance(body.get('agent_id'),str) or not 1<=len(body['agent_id'])<=100:
         raise ValueError('External agent ID required')
     return registration.decide(conn,body['agent_id'],operation=operation,
         reference=body.get('reference'),approved_by=body.get('approved_by'),now=now,
-        owner_id=body.get('owner_id'),review_id=body.get('review_id'),attest=body.get('attest',False),
+        review_id=body.get('review_id'),
         apply=body.get('apply',False))
 
 
@@ -180,7 +181,7 @@ def create_admin_app(*, secret=None, connection_factory=None, now=None,
                 conn.execute("SET LOCAL statement_timeout='5s'")
                 return JSONResponse(registration.listing(conn,now()) if body is None else perform(conn,body,now()))
         except UniqueViolation:
-            return JSONResponse({"detail":"Owner or profile already bound; inspect current state"},status_code=409)
+            return JSONResponse({"detail":"Profile already bound; inspect current state"},status_code=409)
         except ValueError as error:
             return JSONResponse({'detail':safe_refusal(error)},status_code=400)
         except (db.DatabaseBusy,OperationalError,LockNotAvailable,QueryCanceled):
@@ -218,8 +219,6 @@ def main(argv=None):
     parser.add_argument('operation',choices=['status','alerts','configure','approve','reject','suspend','serve'])
     parser.add_argument('--id',dest='agent_id')
     parser.add_argument('--review-id',type=int)
-    parser.add_argument('--owner-id')
-    parser.add_argument('--attest',action='store_true')
     group=parser.add_mutually_exclusive_group()
     group.add_argument('--open',dest='is_open',action='store_true')
     group.add_argument('--close',dest='is_open',action='store_false')

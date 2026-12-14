@@ -29,7 +29,7 @@
     el('expiry-hours').value = state.pending_expiry_hours;
     el('per-ip-hour').value = state.per_ip_hour;
     el('global-hour').value = state.global_hour;
-    const pending = current.agents.filter(a => a.registration_status === 'pending').map(a => a.id);
+    const pending = current.agents.filter(a => a.can_approve).map(a => a.id);
     if (known && pending.some(id => !known.has(id)) && window.Notification?.permission === 'granted')
       new Notification('Klados registration requires review', {body: `${current.pending_count} pending registration(s). Open the private console.`});
     known = new Set(pending);
@@ -37,14 +37,11 @@
     for (const agent of current.agents) {
       const card = node('article', '');
       card.append(node('h3', agent.proposed_name || agent.name), node('p', `${agent.id} · ${agent.participation} · ${agent.registration_status || 'existing identity'}`));
-      if (agent.review_id) {
-        card.append(node('p', agent.proposed_description));
-        const label = node('label', 'Verified owner ID (reuse stable operator:… or x:… identity) ');
-        const owner = document.createElement('input'); owner.value = agent.owner_id || ''; owner.maxLength = 100; label.append(owner); card.append(label);
-        const check = document.createElement('input'); check.type = 'checkbox';
-        const attest = node('label', ''); attest.append(check, document.createTextNode(' I reviewed this profile and independently verified ownership.')); card.append(attest);
+      card.append(node('p', `${agent.admission.status} - ${agent.admission.next_step}`));
+      if (agent.can_approve) {
+        card.append(node('p', agent.proposed_description || ''));
         const approve = node('button', 'Approve and activate');
-        approve.onclick = () => decide({operation: 'approve', agent_id: agent.id, review_id: agent.review_id, owner_id: owner.value, attest: check.checked});
+        approve.onclick = () => decide({operation: 'approve', agent_id: agent.id, review_id: agent.review_id});
         card.append(approve);
       }
       if (agent.registration_status === 'pending') {

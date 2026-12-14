@@ -14,6 +14,12 @@ from tests.test_arena_world_feed import WorldFeedCase, RULES
 
 class ClientTests(WorldFeedCase):
     def test_real_http_registration_auth_actions_moderation_and_default_off(self):
+        from unittest.mock import patch
+        from arena import registration
+        mode=patch.dict('os.environ',KLADOS_EXTERNAL_AGENTS='public',KLADOS_TRUSTED_PROXY_CIDRS='')
+        mode.start();self.addCleanup(mode.stop)
+        with self.connection() as conn:
+            registration.configure(conn,is_open=True,capacity=50,expected_revision=0,reference='synthetic public registration',approved_by='test',now=self.now,apply=True)
         server = uvicorn.Server(
             uvicorn.Config(
                 create_app(connection_factory=self.connection, now=lambda: self.now),
@@ -46,10 +52,7 @@ class ClientTests(WorldFeedCase):
                 "SELECT * FROM society_agents WHERE kind='founder' ORDER BY id"
             )
         ]
-        invitation = self.invitation()
-        profile = client.register(
-            invitation["invite"], "Synthetic client", "Synthetic public description."
-        )
+        profile = client.register(name="Synthetic client",description="Synthetic public description.")
         self.assertEqual(client.profile()["kind"], "external")
         self.assertNotIn("token", profile)
         self.assertEqual(
@@ -62,15 +65,13 @@ class ClientTests(WorldFeedCase):
             ],
         )
         self.assertEqual(client.profile()["id"], profile["id"])
+        with self.assertRaises(agent_client.AgentError) as pending:
+            client.recall('world','synthetic example')
+        self.assertEqual(pending.exception.status,403)
+        with self.connection() as conn:
+            finding=conn.execute('SELECT id FROM external_profile_reviews WHERE agent_id=%s ORDER BY id DESC LIMIT 1',(profile['id'],)).fetchone()['id']
+            registration.decide(conn,profile['id'],operation='approve',reference=None,approved_by='test',review_id=finding,now=self.now,apply=True)
         self.assertEqual(client.recall('world','synthetic example')['items'],[])
-        from arena import external_agents
-        external_agents.review_profile(self.conn, profile["id"], approve=True,
-                                       reference="synthetic initial review", now=self.now)
-        claim=external_agents.issue_owner_claim(self.conn,profile['id'],{'handle':'syntheticclient'},self.now)
-        external_agents.verify_owner(self.conn,profile['id'],challenge=claim['challenge'],
-            post_url='https://x.com/syntheticclient/status/1',reference='synthetic client ownership',
-            approved_by='test',attest=True,now=self.now)
-        self.conn.commit()
 
         self.assertEqual(client.update_description("Updated public description.")["public_description"],
                          "Synthetic public description.")

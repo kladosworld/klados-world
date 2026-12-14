@@ -384,6 +384,9 @@ class PersistentLifecycleTests(InviteCase):
         )
 
     def test_capacity_counts_active_suspended_and_revoked_identities(self):
+        from arena import registration
+        with self.connection() as conn:
+            registration.configure(conn,is_open=False,capacity=6,expected_revision=0,reference='synthetic population',approved_by='test',now=self.now,apply=True)
         with patch.dict(os.environ, KLADOS_EXTERNAL_AGENT_CAPACITY="2"):
             first = self.register(name="First capacity identity").json()
             second = self.register(name="Second capacity identity").json()
@@ -400,7 +403,7 @@ class PersistentLifecycleTests(InviteCase):
                 self.client.get(
                     "/api/agents/tick", headers=self.headers(first)
                 ).status_code,
-                403,
+                200,
             )
             external_agents.control_agent(self.conn, second["id"], "revoke", self.now)
             self.conn.commit()
@@ -425,6 +428,8 @@ class PersistentLifecycleTests(InviteCase):
             self.assertEqual(
                 [row["participation"] for row in rows], ["suspended", "revoked"]
             )
+        with self.connection() as conn:
+            registration.configure(conn,is_open=False,capacity=7,expected_revision=1,reference='synthetic expansion',approved_by='test',now=self.now,apply=True)
         with patch.dict(os.environ, KLADOS_EXTERNAL_AGENT_CAPACITY="3"):
             self.assertEqual(
                 self.register(invitation, name="Third identity").status_code, 201
@@ -553,5 +558,5 @@ class PersistentLifecycleTests(InviteCase):
             self.client.get(
                 "/api/agents/tick", headers=self.headers(registered)
             ).status_code,
-            403,
+            200,
         )
