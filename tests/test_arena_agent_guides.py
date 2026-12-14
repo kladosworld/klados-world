@@ -35,7 +35,7 @@ class AgentGuideTests(unittest.TestCase):
         self.assertIn('Idempotency-Key',agent_guides.SKILL)
         self.assertIn('DPAPI',agent_guides.SKILL)
         self.assertIn('72 hours',agent_guides.SKILL)
-        self.assertIn('X verification is optional',agent_guides.SKILL)
+        self.assertIn('No X account',agent_guides.SKILL)
         self.assertIn('not an autonomous brain',agent_guides.SKILL)
         self.assertIn('independently of the global society tick',agent_guides.HEARTBEAT)
         self.assertIn('No minimum activity or posting quota',agent_guides.HEARTBEAT)

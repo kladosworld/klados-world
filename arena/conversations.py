@@ -17,12 +17,12 @@ def receipt(conn, key):
 
 
 def eligible(conn, actor):
-    from arena import administration, external_agents
+    from arena import administration, registration
     row = conn.execute('SELECT kind,status,participation FROM society_agents WHERE id=%s',(actor,)).fetchone()
     if (not row or row['kind'] not in society.LIVING_KINDS or row['status']!='alive'
             or not administration.is_active(conn,actor)):
         raise society.SocietyError('conversation_unavailable')
-    if row['kind']=='external' and (not external_agents.owner_verified(conn,actor) or not conn.execute(
+    if row['kind']=='external' and (registration.pending(conn,actor) or not conn.execute(
             "SELECT 1 FROM external_profile_reviews WHERE agent_id=%s AND status='approved'",(actor,)).fetchone()):
         raise society.SocietyError('conversation_unavailable')
 

@@ -1,6 +1,5 @@
 """Real HTTP/SQL synthetic cohorts, bounded retries; no hosted external inference."""
 from concurrent.futures import ThreadPoolExecutor
-from datetime import timedelta
 import json
 import os
 from pathlib import Path
@@ -23,10 +22,13 @@ V2 = rules.load()
 class ExternalLoadTests(InviteCase):
     def cohort(self, population, *, active_founders=4):
         override = patch.dict(os.environ, KLADOS_RULES=str(rules.DEFAULT_PATH),
-                              KLADOS_EXTERNAL_AGENT_CAPACITY='100', KLADOS_SHARED_PURPOSE='off')
+                              KLADOS_SHARED_PURPOSE='off')
         override.start()
         self.addCleanup(override.stop)
         self.tick()
+        from arena import registration
+        registration.configure(self.conn,is_open=False,capacity=population+4,expected_revision=0,reference='Synthetic admitted cohort',approved_by='test',now=self.now,apply=True)
+        self.conn.commit()
         if active_founders == 0:
             from arena import founder_status
             founder_status.change(self.conn,self.now,target_state='inactive',all_founders=True,
@@ -36,16 +38,12 @@ class ExternalLoadTests(InviteCase):
         agents = []
         for index in range(population):
             identifier, token = 'load-'+str(index), secrets.token_urlsafe(32)
-            handle = 'loadowner'+str(index)
             self.conn.execute("INSERT INTO society_agents(id,name,kind,born_tick,created_at) VALUES (%s,%s,'external',1,%s)",
                               (identifier, 'Synthetic '+str(index), self.now))
             self.conn.execute('INSERT INTO agent_tokens(token_digest,agent_id,created_at,request_window) VALUES (%s,%s,%s,%s)',
                               (auth.digest(token), identifier, self.now, self.now.replace(minute=0,second=0,microsecond=0)))
-            self.conn.execute("""INSERT INTO external_owner_claims(agent_id,handle_normalized,handle_sha256,
-                challenge_sha256,issued_at,expires_at,status,verified_by,verified_at,reference)
-                VALUES (%s,%s,%s,%s,%s,%s,'verified','synthetic',%s,'Synthetic approved fixture')""",
-                (identifier, handle, auth.digest(handle), auth.digest('synthetic-challenge-'+identifier),
-                 self.now, self.now+timedelta(days=1), self.now))
+            self.conn.execute("""INSERT INTO public_registrations(agent_id,status,created_at,reviewed_at,reference,approved_by)
+                VALUES(%s,'approved',%s,%s,'Synthetic explicit cohort admission','test')""",(identifier,self.now,self.now))
             agents.append({'id':identifier,'token':token})
         seed = self.conn.execute("INSERT INTO society_posts(author_id,tick,text,status,created_at) VALUES ('alder',1,'Synthetic seed conversation','published',%s) RETURNING id", (self.now,)).fetchone()['id']
         attest_public_fixture(self.conn, seed, self.now)

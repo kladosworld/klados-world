@@ -45,6 +45,9 @@ def main(argv=None):
     parser.add_argument('--queue-status', action='store_true')
     parser.add_argument('--decision', choices=['release', 'confirm'])
     args = parser.parse_args(argv)
+    if args.command == 'agent' and args.operation == 'approve-profile':
+        print('Profile-only approval is retired. Use the private registration approve operation.',file=sys.stderr)
+        return 1
     try:
         if args.command in ('budget', 'cap'):
             if ((args.command == 'budget' and args.operation == 'set')
@@ -158,9 +161,10 @@ def main(argv=None):
                 elif args.command == 'agent' and args.operation in ('approve-profile', 'reject-profile'):
                     if not args.yes or not args.identifier or not args.reference.strip() or args.finding is None:
                         raise ValueError('Profile review requires --id, --finding, --reference and --yes')
-                    result = external_agents.review_profile(conn, args.identifier,
-                        approve=args.operation == 'approve-profile', reference=args.reference, now=now,
-                        review_id=args.finding)
+                    if args.operation == 'approve-profile':
+                        raise ValueError('Use registration approve for explicit admission; profile-only approval is retired')
+                    result = external_agents.review_profile(conn,args.identifier,approve=False,
+                        reference=args.reference,now=now,review_id=args.finding)
                 elif args.operation in ('revoke', 'suspend') and args.identifier:
                     if args.command == 'invite' and args.operation == 'revoke':
                         result = {'changed': external_agents.revoke_invite(conn, args.identifier, now)}

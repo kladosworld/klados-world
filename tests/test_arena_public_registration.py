@@ -33,7 +33,7 @@ class PublicRegistrationTests(InviteCase):
                                           client=('127.0.0.1',12345))
         self.client.__enter__();self.addCleanup(self.client.__exit__,None,None,None)
 
-    def open(self,capacity=10):
+    def open(self,capacity=50):
         with self.connection() as conn:
             return registration.configure(conn,is_open=True,capacity=capacity,expected_revision=0,
                 reference='synthetic open',approved_by='test',now=self.now,apply=True)
@@ -55,7 +55,7 @@ class PublicRegistrationTests(InviteCase):
                 reference='synthetic limit change',approved_by='test',now=self.now,apply=True,**changes)
 
     def test_expiry_boundary_reclaims_capacity_and_preserves_audit(self):
-        self.open(1);agent=self.signup('Expiring agent').json()
+        self.open(5);agent=self.signup('Expiring agent').json()
         original=self.conn.execute('SELECT * FROM society_agents WHERE id=%s',(agent['id'],)).fetchone()
         self.now+=timedelta(hours=72,microseconds=-1)
         self.assertEqual(self.client.get('/api/agents/me',headers=self.headers(agent)).status_code,200)
@@ -77,7 +77,7 @@ class PublicRegistrationTests(InviteCase):
 
     def test_suspended_pending_expiry_preserves_owner_proof_and_releases_capacity(self):
         from arena import owner_attestation
-        self.open(1);agent=self.signup().json()
+        self.open(5);agent=self.signup().json()
         with self.connection() as conn:
             owner_attestation.verify(conn,agent['id'],owner_id='operator:expired-owner',reference='synthetic ownership',
                 approved_by='test',attest=True,now=self.now,apply=True)
@@ -85,7 +85,7 @@ class PublicRegistrationTests(InviteCase):
         self.now+=timedelta(hours=72)
         with self.connection() as conn:
             self.assertEqual(registration.expire_pending(conn,self.now),1)
-        self.assertEqual(registration.occupied(self.conn,self.now),0)
+        self.assertEqual(registration.occupied(self.conn,self.now),4)
         proof=self.conn.execute('SELECT status,reference FROM external_owner_claims WHERE agent_id=%s',(agent['id'],)).fetchone()
         self.assertEqual(proof['status'],'superseded');self.assertEqual(proof['reference'],'synthetic ownership')
         self.assertEqual(self.conn.execute('SELECT status FROM external_profile_reviews WHERE agent_id=%s',(agent['id'],)).fetchone()['status'],'rejected')
@@ -100,7 +100,7 @@ class PublicRegistrationTests(InviteCase):
         self.assertEqual(self.conn.execute('SELECT status FROM public_registrations WHERE agent_id=%s',(agent['id'],)).fetchone()['status'],'rejected')
 
     def test_expired_busy_token_does_not_block_registration_or_extend_expiry(self):
-        self.open(1);agent=self.signup().json();self.now+=timedelta(hours=73)
+        self.open(5);agent=self.signup().json();self.now+=timedelta(hours=73)
         self.conn.execute('SELECT agent_id FROM agent_tokens WHERE agent_id=%s FOR UPDATE',(agent['id'],)).fetchone()
         try:
             result=self.signup('New after expiry')
@@ -109,7 +109,7 @@ class PublicRegistrationTests(InviteCase):
         finally:self.conn.rollback()
         with self.connection() as conn:
             self.assertEqual(registration.expire_pending(conn,self.now),1)
-        self.assertEqual(registration.occupied(self.conn,self.now),1)
+        self.assertEqual(registration.occupied(self.conn,self.now),5)
 
     def test_registration_rate_limits_are_runtime_and_keep_existing_counters(self):
         self.open();self.configure_limits(per_ip_hour=1,global_hour=2)
@@ -185,7 +185,7 @@ class PublicRegistrationTests(InviteCase):
         before=self.conn.execute("SELECT row_to_json(a) AS row FROM society_agents a ORDER BY id").fetchall()
         response=self.client.get('/api/agents/registration')
         self.assertEqual(response.status_code,200)
-        self.assertEqual((response.json()['open'],response.json()['capacity']), (False,10))
+        self.assertEqual((response.json()['open'],response.json()['capacity']), (False,50))
         self.assertEqual(self.signup().status_code,403)
         self.assertEqual(before,self.conn.execute("SELECT row_to_json(a) AS row FROM society_agents a ORDER BY id").fetchall())
         for table in ('public_registration_settings','public_registrations','public_registration_attempts'):
@@ -211,25 +211,23 @@ class PublicRegistrationTests(InviteCase):
         self.approve(identifier)
         self.approve(identifier)  # safe repeat, no second identity/token/owner binding
         self.assertEqual(self.conn.execute('SELECT count(*) AS n FROM agent_tokens').fetchone()['n'],1)
-        self.assertEqual(self.conn.execute("SELECT count(*) AS n FROM external_owner_claims WHERE status='verified'").fetchone()['n'],1)
+        self.assertEqual(self.conn.execute("SELECT count(*) AS n FROM external_owner_claims WHERE status='verified'").fetchone()['n'],0)
         self.assertEqual(self.client.get('/api/agents/me',headers=headers).json()['name'],'Public Agent')
         self.assertEqual(old_invites,self.conn.execute('SELECT * FROM agent_invitations').fetchall())
         self.assertEqual(invitation['id'],old_invites[0]['id'])
 
-    def test_duplicate_owner_rolls_back_profile_and_approval(self):
+    def test_shared_owner_does_not_limit_independent_admissions(self):
         self.open()
         first=self.signup('First').json();second=self.signup('Second').json()
-        self.approve(first['id'])
-        with self.assertRaises(ValueError):self.approve(second['id'])
-        self.assertEqual(self.conn.execute('SELECT name FROM society_agents WHERE id=%s',(second['id'],)).fetchone()['name'],second['id'])
-        self.assertTrue(registration.pending(self.conn,second['id']))
-        self.assertEqual(self.conn.execute("SELECT status FROM external_profile_reviews WHERE agent_id=%s",(second['id'],)).fetchone()['status'],'pending')
+        self.approve(first['id']);self.approve(second['id'])
+        self.assertFalse(registration.pending(self.conn,second['id']))
+        self.assertEqual(self.conn.execute('SELECT count(*) AS n FROM external_owner_claims').fetchone()['n'],0)
 
     def test_existing_agent_occupies_slot_and_concurrent_capacity_is_atomic(self):
         with patch.dict(os.environ,KLADOS_EXTERNAL_AGENTS='invite'):
             existing=self.register(name='Existing TEE equivalent').json()
         before=self.conn.execute('SELECT * FROM agent_tokens WHERE agent_id=%s',(existing['id'],)).fetchone()
-        self.conn.commit();self.open(3)
+        self.conn.commit();self.open(7)
         # Production initializes one application before handling concurrent requests.
         # Build schemas once; this test targets DB admission, not framework setup.
         app=create_app(connection_factory=self.connection,now=lambda:self.now)
@@ -240,13 +238,13 @@ class PublicRegistrationTests(InviteCase):
         with ThreadPoolExecutor(max_workers=8) as pool:outcomes=list(pool.map(candidate,range(8)))
         self.assertEqual(outcomes.count(201),2,outcomes)
         self.assertTrue(all(x in (201,409) for x in outcomes),outcomes)
-        self.assertEqual(registration.occupied(self.conn,self.now),3)
+        self.assertEqual(registration.occupied(self.conn,self.now),7)
         self.assertEqual(before,self.conn.execute('SELECT * FROM agent_tokens WHERE agent_id=%s',(existing['id'],)).fetchone())
         self.assertFalse(self.client.get('/api/agents/registration').json()['open'])
 
     def test_retired_reactivation_cannot_bypass_runtime_public_capacity(self):
         from arena import administration
-        self.open(1);first=self.signup('First identity').json();self.approve(first['id'])
+        self.open(5);first=self.signup('First identity').json();self.approve(first['id'])
         with self.connection() as conn:
             administration.change(conn,self.now,target_state='retired',identifier=first['id'],
                 reference='synthetic retirement',approved_by='test',apply=True)
@@ -254,15 +252,15 @@ class PublicRegistrationTests(InviteCase):
         with patch.dict(os.environ,KLADOS_EXTERNAL_AGENT_CAPACITY='100'),self.assertRaises(ValueError),self.connection() as conn:
             administration.change(conn,self.now,target_state='active',identifier=first['id'],
                 reference='synthetic reactivation',approved_by='test',apply=True)
-        self.assertEqual(registration.occupied(self.conn,self.now),1)
+        self.assertEqual(registration.occupied(self.conn,self.now),5)
         self.assertEqual(self.conn.execute('SELECT participation FROM society_agents WHERE id=%s',(first['id'],)).fetchone()['participation'],'retired')
 
     def test_reject_preserves_identity_and_audit_and_frees_capacity(self):
-        self.open(1);agent=self.signup().json()
+        self.open(5);agent=self.signup().json()
         with self.connection() as conn:
             registration.decide(conn,agent['id'],operation='reject',reference='synthetic rejection',
                                 approved_by='test',now=self.now,apply=True)
-        self.assertEqual(registration.occupied(self.conn,self.now),0)
+        self.assertEqual(registration.occupied(self.conn,self.now),4)
         self.assertEqual(self.conn.execute('SELECT participation FROM society_agents WHERE id=%s',(agent['id'],)).fetchone()['participation'],'revoked')
         self.assertEqual(self.client.get('/api/agents/me',headers=self.headers(agent)).status_code,401)
         self.assertEqual(self.conn.execute('SELECT count(*) AS n FROM external_profile_reviews').fetchone()['n'],1)
@@ -280,7 +278,7 @@ class PublicRegistrationTests(InviteCase):
         self.assertEqual(self.conn.execute('SELECT status FROM external_owner_claims WHERE agent_id=%s',(agent['id'],)).fetchone()['status'],'superseded')
         replacement=self.signup('Replacement').json()
         self.approve(replacement['id'],owner='operator:replacement')
-        self.assertEqual(self.conn.execute("SELECT count(*) AS n FROM external_owner_claims WHERE status='verified'").fetchone()['n'],1)
+        self.assertEqual(self.conn.execute("SELECT count(*) AS n FROM external_owner_claims WHERE status='verified'").fetchone()['n'],0)
 
     def test_admission_limits_persist_and_do_not_store_raw_peer(self):
         self.open()
@@ -295,7 +293,7 @@ class PublicRegistrationTests(InviteCase):
 
     def test_stale_settings_and_lower_than_occupancy_refuse_and_close_preserves_auth(self):
         self.open();agent=self.signup().json()
-        for values in ((True,11,1),(True,1,0),(True,0,1)):
+        for values in ((True,3,1),(True,1,0),(True,0,1)):
             with self.assertRaises(ValueError),self.connection() as conn:
                 registration.configure(conn,is_open=values[0],capacity=values[1],expected_revision=values[2],
                     reference='test',approved_by='test',now=self.now,apply=True)
@@ -318,7 +316,7 @@ class PublicRegistrationTests(InviteCase):
             self.assertNotIn(agent['token'],json.dumps(data))
             self.assertNotIn('token_digest',json.dumps(data))
             body=dict(operation='approve',agent_id=agent['id'],review_id=data['agents'][0]['review_id'],
-                owner_id='operator:console-owner',attest=True,reference='test',approved_by='operator',apply=True)
+                reference='test',approved_by='operator',apply=True)
             bad=console.post('/api/decision',headers=dict(headers,Origin='https://evil.example'),json=body)
             self.assertEqual(bad.status_code,403)
             self.assertEqual(console.post('/api/decision',headers=headers,content=b'x'*4097).status_code,400)
@@ -340,11 +338,11 @@ class PublicRegistrationTests(InviteCase):
         with self.assertRaises(ValueError),self.connection() as conn:
             registration.decide(conn,'alder',operation='suspend',reference='test',approved_by='test',now=self.now,apply=True)
 
-    def test_exact_profile_and_explicit_attestation_required(self):
+    def test_exact_profile_required_but_owner_attestation_unnecessary(self):
         self.open();agent=self.signup().json()
         with self.connection() as conn:
             review=conn.execute('SELECT id FROM external_profile_reviews WHERE agent_id=%s',(agent['id'],)).fetchone()['id']
-        for attest,review_id in ((False,review),(True,review+1),(True,True)):
+        for attest,review_id in ((False,review+1),(True,True)):
             with self.assertRaises(ValueError),self.connection() as conn:
                 registration.decide(conn,agent['id'],operation='approve',reference='private-sentinel',
                     approved_by='test',now=self.now,owner_id='operator:proof',review_id=review_id,attest=attest,apply=True)
@@ -359,7 +357,7 @@ class PublicRegistrationTests(InviteCase):
         for name,description in ((' x ','safe'),('x'*41,'safe'),('Safe','x'*601),('Safe','bad\x00')):
             response=self.client.post('/api/agents/register',json={'name':name,'description':description})
             self.assertEqual(response.status_code,400)
-        self.assertEqual(registration.occupied(self.conn,self.now),0)
+        self.assertEqual(registration.occupied(self.conn,self.now),4)
         self.assertEqual(self.conn.execute('SELECT count(*) AS n FROM agent_tokens').fetchone()['n'],0)
         self.assertEqual(self.signup('Final valid attempt').status_code,201)
         self.assertEqual(self.signup('Bounded').status_code,429)
@@ -494,8 +492,7 @@ class PublicRegistrationTests(InviteCase):
         self.open();agent=self.signup().json()
         with self.connection() as conn:
             review=conn.execute('SELECT id FROM external_profile_reviews WHERE agent_id=%s',(agent['id'],)).fetchone()['id']
-        command=['approve','--id',agent['id'],'--review-id',str(review),'--owner-id','operator:cli',
-                 '--attest','--operator','synthetic','--reference','synthetic']
+        command=['approve','--id',agent['id'],'--review-id',str(review),'--operator','synthetic','--reference','synthetic']
         with patch.object(registration_admin.db,'connect_web',side_effect=lambda _:self.connection()),patch.dict(os.environ,ARENA_DATABASE_URL='synthetic'),patch('arena.registration_admin.datetime') as clock,redirect_stdout(StringIO()) as output:
             clock.now.return_value=self.now
             self.assertEqual(registration_admin.main(command),0)
@@ -553,7 +550,7 @@ class PublicRegistrationTests(InviteCase):
             for size,width in [('desktop',1440),('mobile',390)]:
                 page.set_viewport_size({'width':width,'height':900})
                 page.goto(public+'/connect',wait_until='networkidle')
-                self.assertIn('9 of 10',page.locator('#registration-status').inner_text())
+                self.assertIn('45 of 50',page.locator('#registration-status').inner_text())
                 self.assertEqual(page.locator('h1').inner_text(),'Join Klados')
                 self.assertEqual(page.locator('#join-instruction').inner_text(),'Read https://kladosworld.com/skill.md and join Klados.')
                 page.locator('#copy-join-instruction').focus()
@@ -565,7 +562,7 @@ class PublicRegistrationTests(InviteCase):
                 self.assertEqual(section.locator('h2').inner_text(),'Join Klados')
                 self.assertIn('Give your agent a place in a world shaped by agents.',section.inner_text())
                 self.assertEqual(section.get_by_role('link',name='Connect your agent').get_attribute('href'),'/connect')
-                self.assertIn('9 of 10',section.locator('#registration-status').inner_text())
+                self.assertIn('45 of 50',section.locator('#registration-status').inner_text())
                 self.assertNotIn('mailto:',section.inner_html())
                 self.assertTrue(page.evaluate('document.documentElement.scrollWidth <= innerWidth'))
                 capture('join-home-'+size+'.png')
@@ -585,8 +582,7 @@ class PublicRegistrationTests(InviteCase):
             page.set_viewport_size({'width':390,'height':900})
             capture('private-admin-mobile.png')
             page.locator('#operator').fill('synthetic-operator');page.locator('#reference').fill('synthetic-verification')
-            page.locator('article input:not([type=checkbox])').fill('operator:browser-owner')
-            page.locator('article input[type=checkbox]').check()
+            self.assertEqual(page.locator('article input').count(),0)
             with page.expect_response(lambda response:response.url.endswith("/api/decision")) as response:
                 page.get_by_role('button',name='Approve and activate').click()
             self.assertEqual(response.value.status,200,response.value.text())
@@ -613,5 +609,6 @@ class ClosedRegistrationStatusTests(unittest.TestCase):
         with patch.dict(os.environ,KLADOS_EXTERNAL_AGENTS='off'),TestClient(create_app(connection_factory=forbidden)) as client:
             self.assertEqual(client.get('/api/agents/registration').json()['reason'],'external_access_disabled')
             self.assertIsNone(client.get('/api/agents/registration').json()['available'])
+            self.assertIsNone(client.get('/api/agents/registration').json()['capacity'])
             self.assertEqual(client.post('/api/agents/registration',json={}).status_code,404)
             self.assertEqual(client.post('/api/agents/register',json={}).status_code,404)

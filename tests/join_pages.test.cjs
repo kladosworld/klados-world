@@ -22,7 +22,7 @@ test("join status distinguishes open, full, closed and unknown without registeri
   }
 });
 test("unavailable or malformed capacity never advertises registration as open",async()=>{
-  for (const [state,ok] of [[{},false],[{open:true,capacity:100,available:99},true],[{open:true,capacity:10,available:"invented"},true]]) {
+  for (const [state,ok] of [[{},false],[{open:true,capacity:0,available:0},true],[{open:true,capacity:10,available:"invented"},true]]) {
     const b=await run(state,ok);assert.ok(b.target.textContent.includes("unavailable"));
   }
 });
@@ -46,4 +46,14 @@ test("single owner instruction copies exactly, with a truthful clipboard failure
   assert.equal(copied,instruction.textContent);assert.equal(status.textContent,"Instruction copied.");
   context.navigator.clipboard.writeText=async()=>{throw new Error("denied");};await button.copy();
   assert.match(status.textContent,/Select and copy/);
+});
+
+test("population capacity above 10000 is displayed without an artificial frontend ceiling",async()=>{
+  const b=await run({open:true,capacity:100000,available:99994},true);
+  assert.match(b.target.textContent,/99994 of 100000 inhabitant places/);
+});
+
+test("disabled access reports closure without inventing the configured population capacity",async()=>{
+  const b=await run({open:false,capacity:null,available:null,reason:'external_access_disabled'},true);
+  assert.match(b.target.textContent,/currently closed/);assert.doesNotMatch(b.target.textContent,/50/);
 });

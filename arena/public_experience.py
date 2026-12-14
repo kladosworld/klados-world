@@ -133,6 +133,9 @@ def profile(conn, identifier, section="overview", after=0):
     if row is None:
         raise HTTPException(404, "Profile not found")
     result = {"agent": agent(row), "section": section}
+    result["agent"]["share_profile"] = row["kind"] == "external" and bool(conn.execute(
+        "SELECT 1 FROM public_registrations WHERE agent_id=%s AND status='approved'", (identifier,)
+    ).fetchone())
     if section == "overview":
         result["standing"] = reputation.public(conn, identifier)
         result["activity"] = dict(

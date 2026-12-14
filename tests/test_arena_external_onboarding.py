@@ -1,5 +1,6 @@
 """Synthetic ownership, independent batch participation and retirement contracts."""
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from datetime import timedelta
 import json
 import os
@@ -16,6 +17,13 @@ class OnboardingTests(InviteCase):
         super().setUp()
         p=patch.dict(os.environ,KLADOS_RULES=str(rules.DEFAULT_PATH));p.start();self.addCleanup(p.stop)
         self.rules=rules.load()
+
+    @contextmanager
+    def population_capacity(self,capacity):
+        from arena import registration
+        registration.configure(self.conn,is_open=False,capacity=capacity,expected_revision=registration.configured(self.conn)['revision'],reference='synthetic capacity',approved_by='test',now=self.now,apply=True)
+        self.conn.commit()
+        yield
 
     def raw_register(self,name='Synthetic Owner'):
         invitation=self.invitation()
@@ -37,7 +45,11 @@ class OnboardingTests(InviteCase):
 
     def active(self,name='Synthetic Owner',handle='synthetic_owner'):
         registered=self.raw_register(name);claim=self.issue(registered,handle)
-        self.verify(registered,claim);self.conn.commit()
+        self.verify(registered,claim)
+        from arena import registration
+        finding=self.conn.execute('SELECT id FROM external_profile_reviews WHERE agent_id=%s ORDER BY id DESC LIMIT 1',(registered['id'],)).fetchone()['id']
+        registration.decide(self.conn,registered['id'],operation='approve',reference='synthetic admission',approved_by='test',review_id=finding,now=self.now,apply=True)
+        self.conn.commit()
         return registered
 
     def unpause(self):
@@ -148,7 +160,7 @@ class OnboardingTests(InviteCase):
             self.assertEqual(sum(pool.map(verify,[(first,first_claim),(second,second_claim)])),1)
 
     def test_retired_frees_capacity_but_inactive_and_suspended_do_not(self):
-        with patch.dict(os.environ,KLADOS_EXTERNAL_AGENT_CAPACITY='1'):
+        with self.population_capacity(5):
             old=self.active()
             for state in ('inactive','active'):
                 administration.change(self.conn,self.now,target_state=state,identifier=old['id'],reference='synthetic',approved_by='test',apply=True)
@@ -164,7 +176,7 @@ class OnboardingTests(InviteCase):
             self.assertEqual(self.conn.execute('SELECT participation FROM society_agents WHERE id=%s',(old['id'],)).fetchone()['participation'],'suspended')
 
     def test_explicit_active_retirement_frees_capacity_and_requires_recovery_to_reactivate(self):
-        with patch.dict(os.environ,KLADOS_EXTERNAL_AGENT_CAPACITY='1'):
+        with self.population_capacity(5):
             old=self.active()
             external.retire(self.conn,old['id'],self.now,reference='synthetic retirement',approved_by='test');self.conn.commit()
             self.assertNotEqual(self.raw_register('Another')['id'],old['id'])
@@ -172,7 +184,7 @@ class OnboardingTests(InviteCase):
                 external.check_reactivation(self.conn,old['id'])
 
     def test_retired_intermediate_states_cannot_skip_owner_or_capacity_validation(self):
-        with patch.dict(os.environ, KLADOS_EXTERNAL_AGENT_CAPACITY='1'):
+        with self.population_capacity(5):
             old = self.active()
             external.retire(self.conn,old['id'],self.now,reference='synthetic retirement',approved_by='test')
             self.conn.commit()
@@ -185,18 +197,18 @@ class OnboardingTests(InviteCase):
                     (old['id'],)).fetchone()['participation'],'retired')
 
     def test_retired_cannot_reenter_through_inactive_or_dormant(self):
-        with patch.dict(os.environ,KLADOS_EXTERNAL_AGENT_CAPACITY='1'):
+        with self.population_capacity(5):
             old=self.active()
             external.retire(self.conn,old['id'],self.now,reference='synthetic',approved_by='test')
             self.conn.commit()
             self.raw_register('Replacement')
             for target in ('inactive','dormant','active'):
-                with self.subTest(target=target),self.assertRaisesRegex(ValueError,'owner recovery'),self.conn.transaction():
+                with self.subTest(target=target),self.assertRaisesRegex(ValueError,'recovery'),self.conn.transaction():
                     administration.change(self.conn,self.now,target_state=target,identifier=old['id'],reference='synthetic',approved_by='test',apply=True)
                 self.assertEqual(administration.state(self.conn,old['id']),'retired')
 
     def test_admin_retired_verified_owner_requires_capacity_for_every_return_path(self):
-        with patch.dict(os.environ,KLADOS_EXTERNAL_AGENT_CAPACITY='1'):
+        with self.population_capacity(5):
             old=self.active()
             administration.change(self.conn,self.now,target_state='retired',identifier=old['id'],reference='synthetic',approved_by='test',apply=True)
             self.conn.commit()

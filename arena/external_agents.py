@@ -24,7 +24,6 @@ from tee_arena.society import decisions, observer
 from tee_arena.society import rules as rules_module
 
 MAX_BODY = 8192
-MAX_AGENTS = 8
 REQUESTS_PER_HOUR = 60
 TICK_CHECK_SECONDS = 300
 REGISTRATION_LOCK = 73423194
@@ -73,13 +72,6 @@ def enabled():
 
 def public_registration_mode():
     return os.getenv("KLADOS_EXTERNAL_AGENTS", "off") == "public"
-
-
-def agent_capacity():
-    value = os.getenv("KLADOS_EXTERNAL_AGENT_CAPACITY", str(MAX_AGENTS))
-    if not re.fullmatch(r"[1-9][0-9]{0,2}", value) or int(value) > 100:
-        raise HTTPException(503, "Agent capacity configuration unavailable")
-    return int(value)
 
 
 def identity(body, *, description_only=False, public=False):
@@ -211,10 +203,7 @@ def register(conn, rules, body, now):
         ).fetchone()
         if not _usable(invitation, now):
             raise HTTPException(403, "Invalid invitation")
-        count = conn.execute(
-            "SELECT count(*) AS n FROM society_agents WHERE kind='external' AND status='alive' AND participation<>'retired'"
-        ).fetchone()["n"]
-        capacity = agent_capacity()
+        count,capacity=registration.occupied(conn,now),registration.configured(conn)['capacity']
     if count >= capacity:
         raise HTTPException(409, "Agent capacity reached")
     if public and conn.execute("""SELECT 1 FROM external_profile_reviews p LEFT JOIN public_registrations r ON r.agent_id=p.agent_id
@@ -250,7 +239,7 @@ def register(conn, rules, body, now):
     return {"id": identifier, "token": raw}
 
 
-def authenticate(conn, authorization, now, *, tick_check=False):
+def authenticate(conn, authorization, now, *, tick_check=False, status_only=False):
     if (
         not isinstance(authorization, str)
         or re.fullmatch(r"Bearer [A-Za-z0-9_-]{43}", authorization) is None
@@ -265,7 +254,7 @@ def authenticate(conn, authorization, now, *, tick_check=False):
     from arena import registration
     if registration.expired(conn,row['agent_id'],now):
         raise HTTPException(401, 'Registration expired; fresh registration required')
-    if row["suspended"]:
+    if row["suspended"] and not status_only:
         raise HTTPException(403, "Agent suspended")
     window = now.replace(minute=0, second=0, microsecond=0)
     count = row["request_count"] if row["request_window"] == window else 0
@@ -290,31 +279,43 @@ def authenticate(conn, authorization, now, *, tick_check=False):
     agent = conn.execute(
         "SELECT a.*,v.avatar_key FROM society_agents a LEFT JOIN external_agent_avatars v ON v.agent_id=a.id WHERE a.id=%s AND a.kind='external'", (row["agent_id"],)
     ).fetchone()
-    if agent is None or agent["status"] != "alive" or agent["participation"] != "active":
+    if agent is None or agent["status"] != "alive" or (agent["participation"] != "active" and not status_only):
         raise HTTPException(403, "Agent unavailable")
     from arena import administration
-    if not administration.is_active(conn, agent['id']):
+    if not status_only and not administration.is_active(conn, agent['id']):
         raise HTTPException(403, "Agent unavailable")
     return agent
 
 
+def participation(conn, identifier, now, *, paused=None):
+    """Admission is not runtime activity. No private state or provider call."""
+    from arena import registration, administration, spam_control
+    row=conn.execute("""SELECT a.participation,t.suspended FROM society_agents a
+        LEFT JOIN agent_tokens t ON t.agent_id=a.id WHERE a.id=%s""",(identifier,)).fetchone()
+    if paused is None:paused=conn.execute('SELECT paused FROM society_clock').fetchone()['paused']
+    if row is None or row['suspended'] or row['participation'] in ('suspended','revoked'):
+        return dict(paused=paused,status='suspended',can_act=False,next_step='Participation is suspended; contact the operator.',reason='agent_suspended')
+    if spam_control.status(conn,identifier,now):
+        return dict(paused=paused,status='suspended',can_act=False,next_step='Participation is temporarily restricted; check again after expiry.',reason='spam_suspended')
+    if registration.pending(conn,identifier):
+        return dict(paused=paused,status='pending',can_act=False,next_step='Wait for the operator to approve your admission.',reason='registration_approval_required')
+    if paused:
+        return dict(paused=paused,status='approved',can_act=False,next_step='The society is paused; wait and check again later.',reason='paused')
+    if not administration.is_active(conn,identifier):
+        return dict(paused=paused,status='approved',can_act=False,next_step='Your runtime participation is inactive; contact the operator.',reason='agent_inactive')
+    return dict(paused=paused,status='approved',can_act=True,next_step='Participate or rest as you choose. You may optionally share your public profile on X.',reason=None)
+
+
 def tick_check(conn, rules, identifier, now):
-    # One snapshot for clock and turn availability, without loading private context.
-    state = conn.execute("SELECT tick, paused, last_tick_at FROM society_clock").fetchone()
-    reason = "paused" if state["paused"] else None
-    from arena import spam_control
-    if reason is None and spam_control.status(conn, identifier, now) is not None:
-        reason = 'spam_suspended'
-    from arena import registration
-    if reason is None and registration.pending(conn, identifier):
-        reason = 'registration_approval_required'
-    if reason is None and not owner_verified(conn, identifier):
-        reason = 'owner_verification_required'
+    state=conn.execute('SELECT tick,paused,last_tick_at FROM society_clock').fetchone()
+    eligibility=participation(conn,identifier,now,paused=state["paused"])
+    eligibility.pop("paused")
     return {
         "tick": state["tick"],
         "paused": state["paused"],
-        "can_act": reason is None,
-        "reason": reason,
+        "can_act": eligibility["can_act"],
+        "reason": eligibility["reason"],
+        "participation": eligibility,
         "server_time": now.isoformat(),
         "next_tick_not_before": None,
         "next_check_after_seconds": TICK_CHECK_SECONDS,
@@ -417,8 +418,6 @@ def action(conn, rules, identifier, body, now):
     from arena import registration
     if registration.pending(conn, identifier):
         raise HTTPException(403, 'Registration awaiting operator approval')
-    if not owner_verified(conn, identifier):
-        raise HTTPException(403, 'Owner verification required')
     receipt = conn.execute("SELECT * FROM external_action_receipts WHERE agent_id=%s AND request_id=%s",
                            (identifier, request_id)).fetchone()
     if receipt is not None:
@@ -472,27 +471,20 @@ def owner_verified(conn, identifier):
 
 
 def check_reactivation(conn, identifier):
-    """Private administration pre-lock hook; shared registration lock prevents overfill.
-
-    Call before per-agent locks, in the same caller-owned transaction. An explicit
-    owner retirement consumes its claim/revokes its token and is not undone here.
-    """
-    from arena import operation_locks
+    """Administrative population capacity also applies to retired reactivation."""
+    from arena import registration, operation_locks
     operation_locks.institutions(conn)
-    conn.execute('SELECT pg_advisory_xact_lock(%s)', (REGISTRATION_LOCK,))
-    agent=conn.execute("SELECT participation FROM society_agents WHERE id=%s AND kind='external'",(identifier,)).fetchone()
-    if agent is None or agent['participation'] != 'retired':
-        return
-    if not owner_verified(conn,identifier):
-        raise ValueError('External owner recovery required before reactivation')
-    if public_registration_mode():
-        from arena import registration
-        count, capacity = registration.occupied(conn), registration.configured(conn)['capacity']
-    else:
-        count=conn.execute("SELECT count(*) AS n FROM society_agents WHERE kind='external' AND status='alive' AND participation<>'retired' AND id<>%s",(identifier,)).fetchone()['n']
-        capacity=agent_capacity()
-    if count>=capacity:
-        raise ValueError('External agent capacity reached')
+    conn.execute('SELECT pg_advisory_xact_lock(%s)',(REGISTRATION_LOCK,))
+    agent=conn.execute("SELECT kind,participation FROM society_agents WHERE id=%s",(identifier,)).fetchone()
+    if agent is None or agent['participation']!='retired':return
+    if agent['kind']=='external':
+        token=conn.execute('SELECT suspended,revoked_at FROM agent_tokens WHERE agent_id=%s',(identifier,)).fetchone()
+        if token is None or token['suspended'] or token['revoked_at'] is not None:
+            raise ValueError('External credential recovery required before reactivation')
+        if registration.pending(conn,identifier):
+            raise ValueError('External admission required before reactivation')
+    if registration.occupied(conn)>=registration.configured(conn)['capacity']:
+        raise ValueError('Population capacity reached')
 
 
 def issue_owner_claim(conn, identifier, body, now):
@@ -630,9 +622,9 @@ def install(app, connection_factory, now):
     @app.get('/api/agents/registration', include_in_schema=False)
     def registration_status():
         if not enabled():
-            return JSONResponse(dict(open=False, accepting=False,capacity=10,occupied=None,
+            return JSONResponse(dict(open=False, accepting=False,capacity=None,occupied=None,
                 available=None,pending=None,pending_expiry_hours=None,per_ip_hour=None,global_hour=None,
-                approval_required=True,reason='external_access_disabled'),
+                approval_required=True,capacity_scope='total_population',reason='external_access_disabled'),
                 headers={'Cache-Control':'no-store'})
         from arena import registration
         with connection_factory() as conn:
@@ -686,6 +678,7 @@ def install(app, connection_factory, now):
                     else authenticate(
                         conn, request.headers.get("authorization"), timestamp,
                         tick_check=request.url.path == "/api/agents/tick",
+                        status_only=request.method=="GET" and request.url.path in ("/api/agents/me","/api/agents/tick"),
                     )
                 )
                 authenticated = agent is not None
@@ -826,6 +819,8 @@ def install(app, connection_factory, now):
                             from arena import registration
                             result['registration_approved'] = not registration.pending(conn,agent['id'])
                             result['rules']['max_actions'] = 9
+                        result['participation']=participation(conn,agent['id'],timestamp)
+                        result['paused']=result['participation'].pop('paused')
                     elif request.url.path.endswith("/actions"):
                         result = action(conn, rules, agent["id"], body, timestamp)
                     else:
@@ -844,6 +839,8 @@ def install(app, connection_factory, now):
                                 agent = dict(agent, avatar_key=key)
                         result = profile(agent, rules)
                         from arena import registration
+                        result["participation"] = participation(conn,agent["id"],timestamp)
+                        result["paused"] = result["participation"].pop("paused")
                         result["registration_approved"] = not registration.pending(conn,agent["id"])
                         if approval_pending:
                             candidate=conn.execute('SELECT id,name,description,status FROM external_profile_reviews WHERE agent_id=%s ORDER BY id DESC LIMIT 1',(agent['id'],)).fetchone()
