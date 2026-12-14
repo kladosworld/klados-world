@@ -819,8 +819,6 @@ def install(app, connection_factory, now):
                             from arena import registration
                             result['registration_approved'] = not registration.pending(conn,agent['id'])
                             result['rules']['max_actions'] = 9
-                        result['participation']=participation(conn,agent['id'],timestamp)
-                        result['paused']=result['participation'].pop('paused')
                     elif request.url.path.endswith("/actions"):
                         result = action(conn, rules, agent["id"], body, timestamp)
                     else:

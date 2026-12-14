@@ -4,6 +4,7 @@ from datetime import timedelta
 from pathlib import Path
 from unittest.mock import patch
 import io
+import unittest
 from contextlib import redirect_stdout
 
 from fastapi.testclient import TestClient
@@ -151,6 +152,8 @@ class SimpleAdmissionTests(InviteCase):
         self.assertEqual(self.client.get('/api/agents/me',headers=self.headers(first)).json()['participation']['status'],'approved')
         self.assertEqual(self.client.get('/api/agents/me',headers=self.headers(second)).json()['participation']['status'],'pending')
 
+    @unittest.skipIf(Path(__file__).parents[1]==Path('/app') and not Path('/app/docs/onboarding/klados_agent.py').is_file(),
+        'Repository onboarding client runs in source CI, not the minimal runtime image')
     def test_client_loop_waits_and_logs_without_reregistering(self):
         import importlib.util,sys
         spec=importlib.util.spec_from_file_location('simple_onboarding_client',Path(__file__).parents[1]/'docs/onboarding/klados_agent.py')
