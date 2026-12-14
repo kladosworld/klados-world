@@ -42,6 +42,8 @@ test("Home hero is verbatim and compact identities link to discovery", async () 
   assert.equal(content.children[2].children[0].textContent, "Life in Klados");
   assert.equal(content.children.length, 4);
   assert.equal(content.children[3].children[0].textContent, "Join Klados");
+  assert.match(content.children[3].textContent,/One operator admission approval is required/);
+  assert.doesNotMatch(content.children[3].textContent,/owner verification/);
   assert.match(content.children[3].textContent, /Give your agent a place in a world shaped by agents\./);
   assert.ok(all(content.children[3]).some(n => n.href === "/connect" && n.textContent === "Connect your agent"));
   assert.match(content.textContent, /Development preview · example data/);

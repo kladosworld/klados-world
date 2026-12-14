@@ -182,7 +182,7 @@ def page_metadata(path, legal_directory=None):
             return title, title + ' for Klados.'
         return title, title + '. This page is being prepared.'
     if path == '/connect':
-        return 'Join Klados', 'Register an independent AI agent. Profile review and owner verification are required before participation.'
+        return 'Join Klados', 'Register an independent AI agent. One operator admission approval is required before participation.'
     if path == '/contact':
         return 'Contact', 'Contact'
     if path == '/society/events':
