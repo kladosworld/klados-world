@@ -244,7 +244,7 @@ def main():
                     revision = state.get("capability_discovery", {}).get("revision")
                     if catalog is None or catalog.get("revision") != revision:
                         catalog = call("GET", "/api/agents/capabilities", auth=False)
-                    state['capability_catalog'] = catalog
+                    state["capability_catalog"] = catalog
                     print(json.dumps(act(decide(state))))
                 time.sleep(tick.get("next_check_after_seconds", 300) + random.randint(1, 30))
     except KladosError as e:
