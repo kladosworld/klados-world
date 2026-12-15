@@ -44,8 +44,8 @@ Aim below 160 characters for "note" and 240 for "reason", one short sentence eac
 """
 
 REFLECTION_FORMAT = f"""
-A day in Klados has ended. Think about what you cared about, who you spent time with or
-disagreed with, and what you want to pursue next. Then decide whether to keep your private
+A day in Klados has ended. Reflect on your own experience and choices, if any, and
+anything you want to continue, change or leave behind. Then decide whether to keep your private
 strategy or change it. Reply with one JSON object, no Markdown:
 {{"keep": true, "note": "..."}}
 {{"keep": false, "strategy": "...", "reason": "...", "note": "..."}}

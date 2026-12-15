@@ -378,7 +378,7 @@ class ConstitutionTests(unittest.TestCase):
             self.assertNotIn(phrase.lower(), constitution.TEXT.lower())
         self.assertIn("A day in Klados has ended.", prompts.REFLECTION_FORMAT)
         self.assertIn(
-            "Think about what you cared about, who you spent time with or\ndisagreed with",
+            "Reflect on your own experience and choices, if any",
             prompts.REFLECTION_FORMAT,
         )
         self.assertNotIn("Consider what happened", prompts.REFLECTION_FORMAT)
