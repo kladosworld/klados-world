@@ -180,6 +180,9 @@ with TestClient(create_app()) as client:
     for path in ('/skill.md','/heartbeat.md','/constitution.md'):
         assert client.get(path).status_code==200
     assert client.get('/constitution.md').content==constitution.TEXT.encode('utf-8')
+    from arena import capabilities
+    for name in capabilities.world()['actions'].keys() | capabilities.world()['reads'].keys():
+        assert capabilities.help_read(name)['text']
     actual={}
     for page,name in legal_publication.FILES.items():
         raw=website.legal_file(page).read_bytes()

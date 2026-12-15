@@ -32,6 +32,10 @@ class PurposePackagingTests(unittest.TestCase):
             with zipfile.ZipFile(next((context / 'dist').glob('*.whl'))) as wheel:
                 registry = json.loads(wheel.read('config/shared-purposes-v1.json'))
                 self.assertEqual(registry['purposes'], {})
+                from arena.capabilities import HELP_DOCUMENTS
+                for name in HELP_DOCUMENTS:
+                    self.assertEqual(wheel.read('arena/capability_docs/'+name),
+                                     (context/'docs'/name).read_bytes())
 
     def test_invalid_private_build_input_stops_before_wheel_publication(self):
         with tempfile.TemporaryDirectory() as directory:
