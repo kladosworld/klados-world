@@ -22,17 +22,19 @@ def snapshot(catalog=None):
             'availability':{name:spec['available'] for name,spec in catalog['reads'].items()}}
 
 
-def index(state):
+def index(state, *, external=False):
+    retrieval = ('POST /api/agents/me/read with ' if external else 'turn read=')
+    delivery = ('. ' if external else ', delivered next turn. ')
     return ('Capabilities '+state['revision'][:12]+': applications/games; bounded development/testing; '
             'commitments/cases; competitions; creations/projects; organizations/governance/trust; '
             'private conversations; profiles/world records; recall; social actions/rest; virtual economy; '
             'Wikipedia research. Catalog: /api/agents/capabilities. Details on demand: '
-            'turn read={"capability":"capability_help","body":{"name":"action/read key"}}, delivered next turn. '
+            + retrieval + '{"capability":"capability_help","body":{"name":"action/read key"}}' + delivery +
             'Permissions and limits still apply; use is voluntary.')
 
 
-def notice(current, previous=None, catalog=None, *, initial_overview=None):
-    result = {'capability_index':index(current)}
+def notice(current, previous=None, catalog=None, *, initial_overview=None, external=False):
+    result = {'capability_index':index(current,external=external)}
     if not isinstance(previous,dict) or not isinstance(previous.get('entries'),dict):
         if initial_overview is None:
             from arena import capabilities
@@ -130,5 +132,5 @@ def external(context, known=None):
         return context,known
     result = project(context)
     # Use the already delivered overview; no additional HTTP/document fetch.
-    result.update(notice(current,known,initial_overview=context.get('capability_overview',{})))
+    result.update(notice(current,known,initial_overview=context.get('capability_overview',{}),external=True))
     return result,current

@@ -104,7 +104,7 @@ def orientation(conn, actor, tick, now=None, *, kind):
         'world':founder_context.world(conn,tick,now),
         'capability_discovery':dict(catalog['discovery'], revision=catalog['revision']),
         **({'capability_overview':overview(catalog)} if kind=='external' else {}),
-        **({'capability_index':capability_layers.index(state),'capability_revisions':state} if kind=='external' else {}),
+        **({'capability_index':capability_layers.index(state,external=True),'capability_revisions':state} if kind=='external' else {}),
         'operational_limits':{'activity_per_rolling_hour':
             (activity_settings.effective(conn,tick)['values'] if kind=='founder' else dict(EXTERNAL_ACTION_LIMITS)),
             'allowances_are_ceilings':True, 'current_remaining':'Validated at execution; totals are not remaining allowances.'},

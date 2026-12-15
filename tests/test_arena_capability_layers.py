@@ -124,6 +124,10 @@ def test_external_projection_is_opt_in_and_continuity_remains_with_the_runtime(c
     first,known = capability_layers.external(raw)
     assert 'capability_overview' in first
     assert 'capabilities' not in first
+    assert 'POST /api/agents/me/read' in raw['capability_index']
+    assert 'POST /api/agents/me/read' in first['capability_index']
+    assert 'delivered next turn' not in first['capability_index']
+    assert 'turn read=' not in first['capability_index']
     assert raw == before
     second,same = capability_layers.external(raw,known)
     assert same == known
