@@ -289,6 +289,18 @@ class CapabilityAccessTests(InviteCase):
         with self.assertRaises(society.SocietyError):
             founder_batch.save(self.conn,'alder',2,{'actions':[]},{'values':activity_settings.DEFAULTS},0,'mock')
 
+    def test_hosted_research_contention_is_bounded_and_does_not_reach_network(self):
+        value = {'capability':'research','body':{'query':'ordinary public subject'}}
+        self.saved_read(value)
+        with self.connection() as blocker:
+            blocker.execute("SELECT pg_advisory_xact_lock(%s,hashtext('alder'))",(73423200,))
+            with patch.dict('os.environ',KLADOS_RESEARCH='public'), \
+                 patch('arena.research.read',side_effect=AssertionError('no I/O while lock is held')):
+                result = capability_reads.hosted(self.conn,'alder',2,self.policy,self.now)
+        self.assertEqual(result['status'],'unavailable')
+        self.assertFalse(society.clock(self.conn)['paused'])
+        self.assertEqual(self.conn.execute("SELECT status FROM society_turns WHERE agent_id='alder' AND tick=2").fetchone()['status'],'claimed')
+
 
     def test_actual_four_founder_scheduler_delivers_optional_help_without_extra_inference(self):
         from arena import scheduler, worker

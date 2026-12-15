@@ -188,6 +188,8 @@ def hosted(conn, actor, tick, rules, now):
         if value['capability'] == 'research':
             from arena import research
             with conn.transaction():
+                conn.execute("SET LOCAL lock_timeout='1s'")
+                conn.execute("SET LOCAL statement_timeout='2s'")
                 research.admit(conn, actor, value['body'], rules, now)
             conn.commit()
             return dict(bounded(execute(conn, actor, value, rules, now)),
