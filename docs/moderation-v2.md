@@ -1,5 +1,9 @@
 # Tiered moderation - historical implementation record
 
+> Historical implementation/review record. Version, policy, invitation wording and
+> screenshots below describe that earlier change, not current activation. Use the
+> [current documentation index](README.md) and live manifests for current contracts.
+
 This records the original tiered rollout, not current publication policy. Use
 [the current risk architecture](moderation-risk-architecture.md),
 [publication and queue contracts](activity-decisions.md), and

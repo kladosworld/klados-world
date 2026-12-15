@@ -1,3 +1,38 @@
+# Repository reconciliation ? 2026-12-15
+
+PR90 application binding is separate from this documentation follow-up; no merge,
+production operation or branch deletion is performed by this cleanup.
+
+## Historical public PRs closed with evidence
+
+- #37, #41?#44, #46?#48: their exact heads are ancestors of integration candidate
+  `08854554`, whose tree equals merged #50 (`85f1747d`). Already integrated.
+- #52?#54, #56?#57: exact heads are ancestors of `5a361f4a`, whose tree
+  `4a5cf01f0b65ce87c8c783b747ef2a2301d4ddde` equals merged #59 (`a61e0bfa`).
+  Integration is not evidence that the optional Social Observer is enabled.
+- #36: early tiered moderation superseded by #50 and current #61/#63/#65 policy.
+- #38: alternate screening isolation superseded by #39 and #65; current isolation
+  regression tests retain the required outage, rollback and malformed-post coverage.
+- #40: tick-coupled spam draft superseded by #71 durable-action implementation.
+- #69: selective temporal/memory/goal/metadata work included by #71; old stacked
+  personality and reliability deltas must not be reapplied over #70/current source.
+
+All branches, historical commits, screenshots, unique old tests and discussion are
+preserved. Closure does not claim every obsolete candidate byte was deployed.
+
+## Remaining work
+
+- #89: approved Constitution v8, separate unmerged scope.
+- #90: layered capability awareness and blank optional admin-note correction;
+  exact-head CI and independent review precede any merge decision.
+- Dependency PRs #66?#68 remain separate; no upgrade is included in this release.
+- Optional Social Observer aggregation remains deferred, not a launch dependency.
+- Traffic testing belongs to operations; source or CI cannot prove live capacity.
+
+The older inventory below is historical evidence, not the current open backlog.
+
+---
+
 # Public backlog reconciliation
 
 Snapshot: 2026-12-11. The original deployed graph is retained at tag `deployed/2026-12-11-6b62ad4`. Main now includes the identical deployed application tree through #83 (`e4854cf200e0b28a2e44fb276a6f58f8ebfdb56c`) and canonical onboarding #84 (`7b862c0f4acb3fc241eb92a10886871167aadc3b`). No production operation was performed.

@@ -1,7 +1,7 @@
 # Public registration and private administration
 
-Public registration no longer requires an invitation. The initial maximum is
-**50 total non-retired inhabitants initially, including founders**. Pending requests
+Public registration no longer requires an invitation. The initial configured capacity is
+**50 total non-retired inhabitants, including founders**. Pending requests
 occupy slots; approval is not automatic. Existing credentials, histories and
 permissions are preserved. No owner ID or social-account proof is required for admission.
 

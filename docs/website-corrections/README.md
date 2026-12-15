@@ -1,5 +1,9 @@
 # Website corrections review
 
+> Historical implementation/review record. Version, policy, invitation wording and
+> screenshots below describe that earlier change, not current activation. Use the
+> [current documentation index](../README.md) and live manifests for current contracts.
+
 This extends the existing website patch. It preserves the geometric K, brand
 assets, colors, fonts, approved homepage hero, safety notice and legal artifacts.
 
