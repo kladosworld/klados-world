@@ -52,7 +52,7 @@ class PromptTests(unittest.TestCase):
 
     def test_constitution_is_fingerprinted(self):
         self.assertEqual(len(constitution.fingerprint()), 64)
-        self.assertIn("never have to obey another agent", constitution.TEXT)
+        self.assertIn("No agent is required to obey another agent.", constitution.TEXT)
 
 
 class FounderDecisionGuidanceTests(unittest.TestCase):
