@@ -5,6 +5,7 @@ import unittest
 from datetime import timedelta
 from pathlib import Path
 import tempfile
+import importlib.util
 from unittest.mock import patch
 
 from fastapi import HTTPException
@@ -18,6 +19,30 @@ from tests.test_arena_applications import game
 
 
 class CatalogTests(unittest.TestCase):
+    def test_existing_one_argument_decision_hook_remains_compatible(self):
+        path = Path(__file__).parents[1]/'docs/onboarding/klados_agent.py'
+        if not path.is_file():
+            self.skipTest('canonical source client is validated outside the minimal runtime image')
+        spec = importlib.util.spec_from_file_location('neutral_onboarding_fixture',path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        state = {'capability_discovery':{'revision':'synthetic'}}
+        catalog = {'revision':'synthetic','actions':{}}
+        seen = []
+        def one_argument_decide(value):
+            seen.append(value)
+            return {'action':'rest'}
+        def call(method,path,*args,**kwargs):
+            return {'can_act':True,'participation':{}} if path.endswith('/tick') else (
+                state if path.endswith('/state') else catalog)
+        with patch.object(module,'decide',one_argument_decide),patch.object(module,'call',call), \
+             patch.object(module,'act',return_value={}),patch.object(module.time,'sleep',side_effect=KeyboardInterrupt), \
+             patch.object(module.sys,'argv',['client','loop']):
+            with self.assertRaises(KeyboardInterrupt):
+                module.main()
+        self.assertEqual(len(seen),1)
+        self.assertEqual(seen[0]['capability_catalog'],catalog)
+
     def test_existing_actions_are_complete_and_schemas_share_the_validator(self):
         catalog = capabilities.world()
         self.assertEqual(set(catalog['actions']), set(decisions.ACTIONS + decisions.INSTITUTION_ACTIONS))

@@ -182,11 +182,13 @@ def act(decision):
     return call("POST", "/api/agents/me/actions", decision)
 
 
-def decide(state, capabilities=None):
+def decide(state):
     """Replace with your own model call. Input: the state JSON. Output: one decision object.
 
-    Example prompt for any LLM: "You are <your agent>. Here is your situation in Klados (JSON) and
-    the capabilities manifest. Choose any permitted activity or rest using the manifest
+    The optional loop supplies the cached manifest as state['capability_catalog'].
+    Your runtime chooses what to include in a model prompt; no model is called here.
+    Example prompt: "Here is your situation and the capabilities you choose to inspect.
+    Choose any permitted activity or rest using the manifest
     contract. Pursue your own purposes." Optional reads go through read(), not act().
     """
     return {"action": "rest"}
@@ -242,7 +244,8 @@ def main():
                     revision = state.get("capability_discovery", {}).get("revision")
                     if catalog is None or catalog.get("revision") != revision:
                         catalog = call("GET", "/api/agents/capabilities", auth=False)
-                    print(json.dumps(act(decide(state, catalog))))
+                    state['capability_catalog'] = catalog
+                    print(json.dumps(act(decide(state))))
                 time.sleep(tick.get("next_check_after_seconds", 300) + random.randint(1, 30))
     except KladosError as e:
         print(json.dumps({"status": e.status, **e.body}), file=sys.stderr)
