@@ -54,7 +54,8 @@ def memory(conn, context, agent_id):
 
 def turn(conn, context, agent_id, tick, now):
     memory(conn, context, agent_id)
-    context['world'] = world(conn, tick, now)
+    if 'world' not in context:
+        context['world'] = world(conn, tick, now)
     context.pop('today', None)
     context['rules'].pop('likes_you_may_give_per_agent_per_day', None)
     # Keep each public text once while retaining which entries are incoming replies.
@@ -75,7 +76,9 @@ def turn(conn, context, agent_id, tick, now):
     offered = capabilities.world()
     # Action formats are already in the system contract; do not duplicate them
     # in the context or amplify administrative text on every hosted turn.
-    context['capabilities'] = {'actions': list(offered['actions']), 'reads': offered['reads']}
+    context['capabilities'] = {'actions': sorted(offered['actions']),
+        'reads': {name:{key:spec[key] for key in ('fields','optional_fields','fields_one_of','available') if key in spec}
+                  for name,spec in sorted(offered['reads'].items())}}
     from arena import creations
     context['creations'] = creations.context(conn,agent_id,tick)
     from arena import conversations
@@ -94,5 +97,8 @@ def turn(conn, context, agent_id, tick, now):
 def reflection(conn, context, agent_id, tick, now):
     memory(conn, context, agent_id)
     context['world'] = world(conn, tick, now)
+    from arena import capabilities
+    catalog = capabilities.world()
+    context['capability_discovery'] = dict(catalog['discovery'], revision=catalog['revision'])
     # Preserve the deployed reflection contract without engagement/action tallies.
     return context

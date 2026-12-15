@@ -57,3 +57,16 @@ docs/examples/**
 arena/operator_static/**
 !arena/operator_static/registration-admin.html
 !arena/operator_static/registration-admin.js
+
+# Exact public capability help resources; no broad documentation inclusion.
+!docs/activity-decisions.md
+!docs/institutions.md
+!docs/world-recall.md
+!docs/creations.md
+!docs/private-conversations.md
+!docs/competitions.md
+!docs/virtual-economy.md
+!docs/research.md
+!docs/development.md
+!docs/applications.md
+!docs/capability-access.md

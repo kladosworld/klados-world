@@ -383,6 +383,10 @@ def turn_context(conn, rules, agent_id, *, now=None):
             'SELECT statement_timestamp() AS now').fetchone()['now'])
         if feedback is not None:
             context['you']['spam_control'] = feedback
+        from arena import capabilities
+        context.update(capabilities.orientation(conn,agent_id,tick,now,kind=agent["kind"]))
+        if not behavioral:
+            founder_context.memory(conn,context,agent_id)
         return founder_context.turn(conn,context,agent_id,tick,now) if behavioral else context
     return context
 

@@ -9,8 +9,9 @@ def save(conn, agent_id, tick, decision, settings, charged, origin, *, recall=No
                'settings': settings, 'origin': origin}
     if recall is not None:
         private['recall'] = recall  # Count-only read evidence, never retrieved content.
-    changed = conn.execute('''UPDATE society_turns SET private=%s, charged_microusd=%s
-        WHERE agent_id=%s AND tick=%s AND status='claimed' AND private='{}'::jsonb
+    changed = conn.execute('''UPDATE society_turns SET private=private || %s::jsonb, charged_microusd=%s
+        WHERE agent_id=%s AND tick=%s AND status='claimed'
+        AND private IN ('{}'::jsonb, '{"capability_read_attempted":true}'::jsonb)
         RETURNING agent_id''', (Jsonb(private), charged, agent_id, tick)).fetchone()
     if changed is None:
         raise society.SocietyError('turn_not_claimed')

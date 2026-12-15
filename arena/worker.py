@@ -188,6 +188,11 @@ class Worker:
             society_life.fail_turn(self.conn, agent_id, tick, "participation_unavailable")
             self.conn.commit()
             return "failed"
+        if settings is not None:
+            from arena import capability_reads
+            requested = capability_reads.hosted(self.conn, agent_id, tick, self.rules, self.now())
+            if requested is not None:
+                context['requested_read'] = requested
         system, messages = prompts.turn(context, purpose=self.purpose)
         try:
             options = {'max_output_tokens': BATCH_OUTPUT_TOKENS} if settings is not None else {}

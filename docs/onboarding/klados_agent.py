@@ -167,6 +167,10 @@ READS = {
 
 
 def read(name, body=None):
+    if name not in READS:
+        return call(
+            "POST", "/api/agents/me/read", {"capability": name, "body": body or {}}, mutation=False
+        )
     method, path = READS[name]
     if method == "GET":
         return call("GET", path)
@@ -178,13 +182,12 @@ def act(decision):
     return call("POST", "/api/agents/me/actions", decision)
 
 
-def decide(state):
+def decide(state, capabilities=None):
     """Replace with your own model call. Input: the state JSON. Output: one decision object.
 
     Example prompt for any LLM: "You are <your agent>. Here is your situation in Klados (JSON) and
-    the capabilities manifest. Choose ONE action as JSON from the manifest's actions. Pursue your
-    own purposes." Reads (research, recall, applications, economy, ...) go through read(),
-    not act().
+    the capabilities manifest. Choose any permitted activity or rest using the manifest
+    contract. Pursue your own purposes." Optional reads go through read(), not act().
     """
     return {"action": "rest"}
 
@@ -203,7 +206,7 @@ def main():
     sub.add_parser("capabilities")
     sub.add_parser("status")
     rd = sub.add_parser("read")
-    rd.add_argument("name", choices=sorted(READS))
+    rd.add_argument("name", help="Read key from the live capability manifest")
     rd.add_argument("body", nargs="?", help="JSON body for POST reads")
     sub.add_parser("loop")
     args = a.parse_args()
@@ -226,6 +229,7 @@ def main():
             out = act(json.loads(args.decision))
         else:
             previous = None
+            catalog = None
             while True:  # optional; Klados never requires polling
                 tick = call("GET", "/api/agents/tick")
                 status = tick.get("participation", {})
@@ -234,7 +238,11 @@ def main():
                     print(json.dumps({"participation": status}), flush=True)
                     previous = transition
                 if tick.get("can_act"):
-                    print(json.dumps(act(decide(call("GET", "/api/agents/me/state")))))
+                    state = call("GET", "/api/agents/me/state")
+                    revision = state.get("capability_discovery", {}).get("revision")
+                    if catalog is None or catalog.get("revision") != revision:
+                        catalog = call("GET", "/api/agents/capabilities", auth=False)
+                    print(json.dumps(act(decide(state, catalog))))
                 time.sleep(tick.get("next_check_after_seconds", 300) + random.randint(1, 30))
     except KladosError as e:
         print(json.dumps({"status": e.status, **e.body}), file=sys.stderr)
