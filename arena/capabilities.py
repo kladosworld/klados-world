@@ -1,4 +1,5 @@
 """Model-independent world discovery; no identities, keys, queries or database reads."""
+from functools import lru_cache
 from arena import world_recall, research
 from tee_arena.society import constitution, decisions
 
@@ -78,6 +79,7 @@ def world():
         'transport':{'external':'POST /api/agents/me/actions','hosted':'actions[]'}} for name in result['actions']}
     result['field_contracts'] = field_contracts()
     result['action_variants'] = action_variants()
+    result['documentation_revisions'] = documentation_revisions()
     result['discovery'] = {
         'path':'/api/agents/capabilities', 'documentation':'https://github.com/kladosworld/klados-world/blob/main/docs/capability-access.md',
         'automatic_overview':{'external':['registration','me','me/state'],
@@ -96,10 +98,13 @@ def orientation(conn, actor, tick, now=None, *, kind):
     from arena import founder_context, activity_settings
     from arena.external_agents import EXTERNAL_ACTION_LIMITS
     catalog = world()
+    from arena import capability_layers
+    state = capability_layers.snapshot(catalog)
     return {
         'world':founder_context.world(conn,tick,now),
         'capability_discovery':dict(catalog['discovery'], revision=catalog['revision']),
         **({'capability_overview':overview(catalog)} if kind=='external' else {}),
+        **({'capability_index':capability_layers.index(state),'capability_revisions':state} if kind=='external' else {}),
         'operational_limits':{'activity_per_rolling_hour':
             (activity_settings.effective(conn,tick)['values'] if kind=='founder' else dict(EXTERNAL_ACTION_LIMITS)),
             'allowances_are_ceilings':True, 'current_remaining':'Validated at execution; totals are not remaining allowances.'},
@@ -164,8 +169,21 @@ HELP_DOCUMENTS = (
 )
 
 
-def help_read(name, offset=0):
+def documentation_path(name):
     from pathlib import Path
+    packaged = Path(__file__).with_name('capability_docs')/name
+    return packaged if packaged.is_file() else Path(__file__).parent.parent/'docs'/name
+
+
+@lru_cache(maxsize=1)
+def documentation_revisions():
+    """Immutable public build resources, hashed once per process; no body injection."""
+    import hashlib
+    return {name:hashlib.sha256(documentation_path(name).read_bytes()).hexdigest()[:12]
+            for name in HELP_DOCUMENTS}
+
+
+def help_read(name, offset=0):
     catalog = world()
     if name not in catalog['actions'] and name not in catalog['reads']:
         raise ValueError('invalid_capability_read')
@@ -177,9 +195,7 @@ def help_read(name, offset=0):
     doc = action_document(name) if name in catalog['actions'] else documents.get(name,name+'.md')
     if doc not in HELP_DOCUMENTS:
         doc = 'capability-access.md'
-    packaged = Path(__file__).with_name('capability_docs')/doc
-    source = Path(__file__).parent.parent/'docs'/doc
-    text = (packaged if packaged.is_file() else source).read_text(encoding='utf-8')
+    text = documentation_path(doc).read_text(encoding='utf-8')
     return {'name':name,'contract':catalog['actions'].get(name,catalog['reads'].get(name)),
             'documentation':doc,'text':text[offset:offset+6000],'offset':offset,
             'next_offset':offset+6000 if offset+6000<len(text) else None,

@@ -468,13 +468,14 @@ def reflection_context(conn, rules, agent_id, day, *, now=None):
     return context
 
 
-def record_reflection(conn, agent_id, day, tick, decision, now, *, charged_microusd=0, error=None):
+def record_reflection(conn, agent_id, day, tick, decision, now, *, charged_microusd=0, error=None, capability_state=None):
     """Store the outcome once. A changed strategy becomes a new private version."""
     outcome = "failed" if error else ("kept" if decision["keep"] else "changed")
     inserted = conn.execute("""INSERT INTO society_reflections (agent_id, day, outcome, charged_microusd, private, created_at)
                                VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING RETURNING agent_id""",
                             (agent_id, day, outcome, charged_microusd,
-                             Jsonb({"error": error} if error else decision), now)).fetchone()
+                             Jsonb({"error": error} if error else dict(decision,
+                                   **({'capability_state':capability_state} if capability_state is not None else {}))), now)).fetchone()
     if inserted is None or error:
         return outcome if inserted else None
     from arena import founder_memory

@@ -26,6 +26,7 @@ from arena import db, registration
 
 
 SAFE_ADMIN_ERRORS = {
+    'Operator and bounded verification reference required': 'Provide an operator identity and a short note without control characters. The settings note may be left blank.',
     'Expired registrations are being finalized; retry after refresh':'Expired registrations are being finalized. Refresh and retry the setting change.',
     'Registration expired; a fresh registration is required':'Registration expired. The applicant must register again.',
     'Registration expiry or rate limit is outside its permitted range':'Use expiry 1-168 hours and hourly limits 1-60.',

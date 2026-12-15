@@ -193,6 +193,11 @@ class Worker:
             requested = capability_reads.hosted(self.conn, agent_id, tick, self.rules, self.now())
             if requested is not None:
                 context['requested_read'] = requested
+        capability_state = None
+        recalled = context.get('recall', {}).get('result')
+        if settings is not None:
+            from arena import capability_layers
+            context, capability_state = capability_layers.hosted(self.conn,agent_id,context)
         system, messages = prompts.turn(context, purpose=self.purpose)
         try:
             options = {'max_output_tokens': BATCH_OUTPUT_TOKENS} if settings is not None else {}
@@ -220,11 +225,10 @@ class Worker:
         origin = ("live" if isinstance(provider, gateway_module.OpenRouterProvider) else
                   "mock" if isinstance(provider, MockProvider) else None)
         if settings is not None:
-            recalled = context.get('recall', {}).get('result')
             counts = ({'scope':recalled['request']['scope'], 'results':len(recalled['items']),
                        'status':recalled['status']} if recalled is not None else None)
             founder_batch.save(self.conn, agent_id, tick, decision, settings, result.charged_microusd, origin,
-                               recall=counts)
+                               recall=counts, capability_state=capability_state)
             self.conn.commit()  # Durable decision; a restart never needs to ask the model again.
             outcome = founder_batch.execute(self.conn, self.rules, agent_id, tick, self.now())
             self.conn.commit()
@@ -449,6 +453,10 @@ class Worker:
             context = society_life.reflection_context(self.conn, self.rules, agent_id, day, now=self.now())
         except society.SocietyError:
             return None
+        capability_state = None
+        if self.rules.persistent:
+            from arena import capability_layers
+            context, capability_state = capability_layers.hosted(self.conn,agent_id,context,checkpoint=True)
         system, messages = prompts.reflection(context, purpose=self.purpose)
         try:
             result = self.call(system, messages, f"klados.reflect.{agent_id}.{day}")
@@ -480,7 +488,7 @@ class Worker:
                     return "stop"
                 return "failed"
         outcome = society_life.record_reflection(self.conn, agent_id, day, tick, decision, self.now(),
-                                                 charged_microusd=charged)
+                                                 charged_microusd=charged, capability_state=capability_state)
         if outcome == "changed":  # public: the fact that it changed, never the strategy
             society.event(self.conn, self.rules, tick, "strategy_changed", self.now(), agent_id)
         self.conn.commit()

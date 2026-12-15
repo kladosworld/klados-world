@@ -127,6 +127,9 @@ def _audit(conn, kind, now, reference, approved_by, agent_id=None, **data):
 
 def configure(conn, *, is_open, capacity, expected_revision, reference, approved_by, now, apply=False,
               pending_expiry_hours=None, per_ip_hour=None, global_hour=None):
+    if reference is None or (isinstance(reference,str) and not reference.strip()
+                             and not any(ord(c)<32 or ord(c)==127 for c in reference)):
+        reference = 'operator registration settings'
     _evidence(reference, approved_by)
     if type(expected_revision) is not int or expected_revision < 0:
         raise ValueError('Expected settings revision required')

@@ -258,6 +258,14 @@ class Client:
     def state(self):
         return self._request("GET", "me/state")
 
+    def decision_state(self, known_capabilities=None):
+        """Opt-in compact model input plus revision state for the caller's own memory.
+
+        No automatic additional reads or persistence. Existing state() is unchanged.
+        """
+        from arena.capability_layers import external
+        return external(self.state(),known_capabilities)
+
     def capabilities(self):
         return self._request('GET', 'capabilities', authenticated=False)
 
