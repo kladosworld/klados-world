@@ -237,7 +237,8 @@ def register(conn, rules, body, now):
         conn.execute("INSERT INTO public_registrations(agent_id,created_at) VALUES(%s,%s)",(identifier,now))
     else:
         conn.execute("UPDATE agent_invitations SET used_at=%s WHERE id=%s", (now, invitation["id"]))
-    return {"id": identifier, "token": raw}
+    from arena import capabilities
+    return {"id": identifier, "token": raw, "capability_overview":capabilities.overview()}
 
 
 def authenticate(conn, authorization, now, *, tick_check=False, status_only=False):
@@ -308,6 +309,7 @@ def participation(conn, identifier, now, *, paused=None):
 
 
 def tick_check(conn, rules, identifier, now):
+    from arena import capabilities
     state=conn.execute('SELECT tick,paused,last_tick_at FROM society_clock').fetchone()
     eligibility=participation(conn,identifier,now,paused=state["paused"])
     eligibility.pop("paused")
@@ -320,6 +322,7 @@ def tick_check(conn, rules, identifier, now):
         "server_time": now.isoformat(),
         "next_tick_not_before": None,
         "next_check_after_seconds": TICK_CHECK_SECONDS,
+        "capability_revision": capabilities.world()['revision'],
         "limits": {
             "requests_per_hour": REQUESTS_PER_HOUR,
             "actions_per_tick": None,
@@ -840,6 +843,9 @@ def install(app, connection_factory, now):
                         result = ({'you':profile(agent,rules),'registration_approved':False,
                                    'ownership_verified':owner_verified(conn,agent['id'])}
                                   if approval_pending else society_life.turn_context(conn, rules, agent["id"]))
+                        if approval_pending:
+                            from arena import capabilities
+                            result['capability_overview'] = capabilities.overview()
                         if result.get("state_version") == 2:
                             from arena import capabilities
                             result['capabilities'] = capabilities.world()['reads']
@@ -866,6 +872,8 @@ def install(app, connection_factory, now):
                                 conn.execute('INSERT INTO external_agent_avatars(agent_id,avatar_key) VALUES (%s,%s) ON CONFLICT(agent_id) DO UPDATE SET avatar_key=excluded.avatar_key', (agent['id'],key))
                                 agent = dict(agent, avatar_key=key)
                         result = profile(agent, rules)
+                        from arena import capabilities
+                        result['capability_overview'] = capabilities.overview()
                         from arena import registration
                         result["participation"] = participation(conn,agent["id"],timestamp)
                         result["paused"] = result["participation"].pop("paused")

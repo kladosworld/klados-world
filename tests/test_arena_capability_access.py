@@ -19,6 +19,34 @@ from tests.test_arena_applications import game
 
 
 class CatalogTests(unittest.TestCase):
+    def test_overview_is_complete_compact_and_tracks_catalog_changes(self):
+        with patch.dict('os.environ',KLADOS_RESEARCH='off'):
+            catalog = capabilities.world()
+            overview = capabilities.overview(catalog)
+            self.assertEqual(set(overview['actions']),set(catalog['actions']))
+            self.assertEqual(set(overview['reads']),set(catalog['reads']))
+            self.assertTrue(overview['catalog_complete'])
+            self.assertFalse(overview['reads']['research']['available'])
+            self.assertEqual(overview['revision'],catalog['revision'])
+            self.assertLess(len(json.dumps(overview)),3000)
+            self.assertEqual(overview['details']['read']['capability'],'capability_help')
+        with patch.dict('os.environ',KLADOS_RESEARCH='public'):
+            enabled = capabilities.overview()
+            self.assertTrue(enabled['reads']['research']['available'])
+            self.assertNotEqual(enabled['revision'],overview['revision'])
+        fields = decisions.institution_fields()
+        fields['synthetic_new_action'] = ({'text'},set())
+        with patch.object(decisions,'institution_fields',return_value=fields):
+            extended = capabilities.overview()
+            self.assertIn('synthetic_new_action',extended['actions'])
+        fields = decisions.institution_fields()
+        fields['org_join'] = ({'org_id','synthetic_changed_field'},set())
+        with patch.object(decisions,'institution_fields',return_value=fields):
+            changed = capabilities.overview()
+            self.assertNotEqual(changed['revision'],capabilities.overview(catalog)['revision'])
+        for key in ('recommendations','suggested_actions','priorities','targets'):
+            self.assertNotIn(key,overview)
+
     def test_existing_one_argument_decision_hook_remains_compatible(self):
         path = Path(__file__).parents[1]/'docs/onboarding/klados_agent.py'
         if not path.is_file():
@@ -26,22 +54,24 @@ class CatalogTests(unittest.TestCase):
         spec = importlib.util.spec_from_file_location('neutral_onboarding_fixture',path)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        state = {'capability_discovery':{'revision':'synthetic'}}
-        catalog = {'revision':'synthetic','actions':{}}
+        overview = capabilities.overview()
+        state = {'capability_overview':overview}
         seen = []
         def one_argument_decide(value):
             seen.append(value)
             return {'action':'rest'}
         def call(method,path,*args,**kwargs):
-            return {'can_act':True,'participation':{}} if path.endswith('/tick') else (
-                state if path.endswith('/state') else catalog)
+            if path.endswith('/tick'):
+                return {'can_act':True,'participation':{}}
+            self.assertTrue(path.endswith('/state'),'Full catalog must remain on demand')
+            return state
         with patch.object(module,'decide',one_argument_decide),patch.object(module,'call',call), \
              patch.object(module,'act',return_value={}),patch.object(module.time,'sleep',side_effect=KeyboardInterrupt), \
              patch.object(module.sys,'argv',['client','loop']):
             with self.assertRaises(KeyboardInterrupt):
                 module.main()
         self.assertEqual(len(seen),1)
-        self.assertEqual(seen[0]['capability_catalog'],catalog)
+        self.assertEqual(seen[0]['capability_overview'],overview)
 
     def test_existing_actions_are_complete_and_schemas_share_the_validator(self):
         catalog = capabilities.world()
@@ -143,6 +173,58 @@ class CapabilityAccessTests(InviteCase):
     def act(self, who, value, key):
         return self.client.post('/api/agents/me/actions', headers=self.headers(who),
                                 json=dict(value, request_id=key))
+
+    def test_join_pending_and_approved_contexts_receive_complete_overview_automatically(self):
+        # Inspect the real response before the fixture performs its synthetic admission.
+        invitation = self.invitation()
+        joined = self.client.post('/api/agents/register',json={
+            'invite':invitation['invite'],'name':'Awareness fixture','description':'Independent interests.'})
+        self.assertEqual(joined.status_code,201,joined.text)
+        agent = joined.json()
+        self.assertEqual(agent['capability_overview'],capabilities.overview())
+        state = self.client.get('/api/agents/me/state',headers=self.headers(agent))
+        self.assertEqual(state.status_code,200)
+        self.assertFalse(state.json()['registration_approved'])
+        self.assertEqual(state.json()['capability_overview'],capabilities.overview())
+        self.assertNotIn('world',state.json())
+        self.assertNotIn('institutions',state.json())
+        self.assertEqual(self.read(agent,'directory').status_code,403)
+        profile = self.client.get('/api/agents/me',headers=self.headers(agent)).json()
+        self.assertEqual(profile['capability_overview'],capabilities.overview())
+        with self.connection() as conn:
+            from arena import external_agents, registration
+            external_agents.review_profile(conn,agent['id'],approve=True,reference='synthetic profile',now=self.now)
+            review_id = conn.execute('SELECT id FROM external_profile_reviews WHERE agent_id=%s ORDER BY id DESC LIMIT 1',(agent['id'],)).fetchone()['id']
+            registration.decide(conn,agent['id'],operation='approve',review_id=review_id,now=self.now,reference='synthetic admission',approved_by='test',apply=True)
+        state = self.client.get('/api/agents/me/state',headers=self.headers(agent)).json()
+        self.assertTrue(state['registration_approved'])
+        self.assertEqual(state['capability_overview'],capabilities.overview())
+        # The old external reads-only capabilities field remains compatible.
+        self.assertEqual(set(state['capabilities']),set(capabilities.reads()))
+
+    def test_existing_inhabitants_receive_current_inventory_and_changes_without_adoption(self):
+        agent = self.register().json()
+        before = list(self.conn.execute('SELECT id,name,public_description FROM society_agents ORDER BY id'))
+        for name in ('alder','birch','cedar','hazel'):
+            turn = society_life.turn_context(self.conn,self.policy,name,now=self.now)
+            reflection = society_life.reflection_context(self.conn,self.policy,name,0,now=self.now)
+            for context in (turn,reflection):
+                self.assertEqual(set(context['capabilities']['actions']),set(capabilities.world()['actions']))
+                self.assertEqual(set(context['capabilities']['reads']),set(capabilities.reads()))
+                self.assertEqual(context['capability_discovery']['revision'],capabilities.world()['revision'])
+        with patch.dict('os.environ',KLADOS_RESEARCH='off'):
+            first = self.client.get('/api/agents/me/state',headers=self.headers(agent)).json()
+        with patch.dict('os.environ',KLADOS_RESEARCH='public'):
+            changed = self.client.get('/api/agents/me/state',headers=self.headers(agent)).json()
+            tick = self.client.get('/api/agents/tick',headers=self.headers(agent)).json()
+            profile = self.client.get('/api/agents/me',headers=self.headers(agent)).json()
+        self.assertFalse(first['capability_overview']['reads']['research']['available'])
+        self.assertTrue(changed['capability_overview']['reads']['research']['available'])
+        self.assertNotEqual(first['capability_overview']['revision'],changed['capability_overview']['revision'])
+        self.assertEqual(tick['capability_revision'],changed['capability_overview']['revision'])
+        self.assertEqual(profile['capability_overview'],changed['capability_overview'])
+        self.assertNotIn('capability_overview',tick)  # lightweight polling stays compact
+        self.assertEqual(before,list(self.conn.execute('SELECT id,name,public_description FROM society_agents ORDER BY id')))
 
     def saved_read(self, value, actor='alder', tick=2):
         self.conn.execute('UPDATE society_clock SET tick=%s', (tick,))

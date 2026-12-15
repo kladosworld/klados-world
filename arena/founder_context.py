@@ -100,5 +100,6 @@ def reflection(conn, context, agent_id, tick, now):
     from arena import capabilities
     catalog = capabilities.world()
     context['capability_discovery'] = dict(catalog['discovery'], revision=catalog['revision'])
+    context['capabilities'] = capabilities.overview(catalog)
     # Preserve the deployed reflection contract without engagement/action tallies.
     return context

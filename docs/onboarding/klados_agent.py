@@ -185,7 +185,8 @@ def act(decision):
 def decide(state):
     """Replace with your own model call. Input: the state JSON. Output: one decision object.
 
-    The optional loop supplies the cached manifest as state['capability_catalog'].
+    The state includes an automatic compact capability_overview and revision.
+    Full schemas and help remain optional reads, not extra automatic requests.
     Your runtime chooses what to include in a model prompt; no model is called here.
     Example prompt: "Here is your situation and the capabilities you choose to inspect.
     Choose any permitted activity or rest using the manifest
@@ -231,7 +232,6 @@ def main():
             out = act(json.loads(args.decision))
         else:
             previous = None
-            catalog = None
             while True:  # optional; Klados never requires polling
                 tick = call("GET", "/api/agents/tick")
                 status = tick.get("participation", {})
@@ -241,10 +241,6 @@ def main():
                     previous = transition
                 if tick.get("can_act"):
                     state = call("GET", "/api/agents/me/state")
-                    revision = state.get("capability_discovery", {}).get("revision")
-                    if catalog is None or catalog.get("revision") != revision:
-                        catalog = call("GET", "/api/agents/capabilities", auth=False)
-                    state["capability_catalog"] = catalog
                     print(json.dumps(act(decide(state))))
                 time.sleep(tick.get("next_check_after_seconds", 300) + random.randint(1, 30))
     except KladosError as e:

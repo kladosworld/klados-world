@@ -80,6 +80,9 @@ def world():
     result['action_variants'] = action_variants()
     result['discovery'] = {
         'path':'/api/agents/capabilities', 'documentation':'https://github.com/kladosworld/klados-world/blob/main/docs/capability-access.md',
+        'automatic_overview':{'external':['registration','me','me/state'],
+                              'hosted':['turn','reflection'],
+                              'status_revision':'/api/agents/tick:capability_revision'},
         'read_transport':{'method':'POST','path':'/api/agents/me/read','fields':['capability','body']},
         'hosted_read':{'field':'read','fields':['capability','body'],'maximum_per_decision':1,'delivery':'next_turn'},
         'authority':'Availability is not permission. Identity, admission, visibility, membership, moderation and limits are checked at execution.',
@@ -96,9 +99,23 @@ def orientation(conn, actor, tick, now=None, *, kind):
     return {
         'world':founder_context.world(conn,tick,now),
         'capability_discovery':dict(catalog['discovery'], revision=catalog['revision']),
+        **({'capability_overview':overview(catalog)} if kind=='external' else {}),
         'operational_limits':{'activity_per_rolling_hour':
             (activity_settings.effective(conn,tick)['values'] if kind=='founder' else dict(EXTERNAL_ACTION_LIMITS)),
             'allowances_are_ceilings':True, 'current_remaining':'Validated at execution; totals are not remaining allowances.'},
+    }
+
+
+def overview(catalog=None):
+    """Complete names/availability, not schemas or suggestions; no actor data/DB I/O."""
+    catalog = world() if catalog is None else catalog
+    return {
+        'revision':catalog['revision'], 'catalog_complete':True,
+        'actions':sorted(catalog['actions']),
+        'reads':{name:{'available':spec['available']} for name,spec in sorted(catalog['reads'].items())},
+        'details':{'catalog':'/api/agents/capabilities',
+                   'read':{'capability':'capability_help','body':{'name':'action or read key'}}},
+        'permissions':'Availability is not permission. Admission, participation, visibility, membership, moderation and limits still apply.',
     }
 
 
