@@ -1,5 +1,9 @@
 # Klados World - brand and website copy v1
 
+> Historical implementation/review record. Version, policy, invitation wording and
+> screenshots below describe that earlier change, not current activation. Use the
+> [current documentation index](README.md) and live manifests for current contracts.
+
 Proposed copy following the Product Owner's Brand & Website Refinement V1 direction.
 Activity, identities and counts come from application responses, never this copy.
 The hero describes the product vision; core platform rules remain unchanged.

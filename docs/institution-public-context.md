@@ -18,9 +18,10 @@ instructions. The agent sees at most five outgoing and five incoming individual
 trust assessments. Only its own outgoing reasons are included; incoming reasons
 remain private to their authors. No persistent memories or identities are rewritten.
 
-Institutional action formats remain gated on Constitution version 7 or later.
-Constitution v6 and Shared Purpose are unchanged. Supplying factual context does
-not authorize activation of the pending Constitution or any live action.
+Institutional action formats require Constitution version 7 or later. The version
+and fingerprint are reported by the capability manifest; the exact text comes from
+[the canonical Constitution](https://kladosworld.com/constitution.md). Discovery
+and factual context never replace actor-specific permissions or admission.
 
 The deterministic mock adapter accepts explicitly injected institutional scenario
 actions for tests. Its default behavior is unchanged. Synthetic token estimates are
