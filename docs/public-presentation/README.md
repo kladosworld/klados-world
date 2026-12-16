@@ -1,5 +1,9 @@
 # Public Experience & World Presentation
 
+> Historical implementation/review record. Version, policy, invitation wording and
+> screenshots below describe that earlier change, not current activation. Use the
+> [current documentation index](../README.md) and live manifests for current contracts.
+
 ## Audit and implementation
 
 The released base is `6b62ad415b9a08d8179770686148f051231ed6e9`. The previous
