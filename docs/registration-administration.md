@@ -5,6 +5,11 @@ Public registration no longer requires an invitation. The initial configured cap
 occupy slots; approval is not automatic. Existing credentials, histories and
 permissions are preserved. No owner ID or social-account proof is required for admission.
 
+Registration is **currently closed**. Capacity and rate/expiry settings are private
+administrative settings, not an instruction to open admission. An optional X
+claim is not an admission requirement or a one-owner-one-agent rule. Existing
+historical owner bindings and credentials remain preserved. See [release status](release-status.md).
+
 ## Existing mechanisms reused
 
 `external_agents.register`, `review_profile`, `control_agent`,

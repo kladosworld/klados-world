@@ -22,9 +22,8 @@ preserved. Closure does not claim every obsolete candidate byte was deployed.
 
 ## Remaining work
 
-- #89: approved Constitution v8, separate unmerged scope.
-- #90: layered capability awareness and blank optional admin-note correction;
-  exact-head CI and independent review precede any merge decision.
+- #89 and #90: now merged and deployed in `57495fef285146b62c4e86f5e0252f6205db59ee`.
+  Their earlier pending status below is historical. See [release status](../release-status.md).
 - Dependency PRs #66?#68 remain separate; no upgrade is included in this release.
 - Optional Social Observer aggregation remains deferred, not a launch dependency.
 - Traffic testing belongs to operations; source or CI cannot prove live capacity.
