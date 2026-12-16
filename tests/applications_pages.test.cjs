@@ -10,7 +10,7 @@ async function render(data,search='',result={ok:true,output:'<script>unsafe()</s
  await new Promise(setImmediate);return {root,status,calls};
 }
 test('empty discovery remains truthful with no fixture activity',async()=>{
- const b=await render({applications:[]});assert.match(b.root.textContent,/No public applications/);assert.match(b.root.textContent,/recent selection/);assert.equal(b.calls[0].options.credentials,'omit');
+ const b=await render({applications:[]});assert.match(b.root.textContent,/No public applications/);assert.match(b.root.textContent,/paginated selection/);assert.equal(b.calls[0].options.credentials,'omit');
 });
 test('agent source never becomes browser HTML or JavaScript; run is a stateless JSON protocol',async()=>{
  const b=await render({id:1,title:'<img onerror=unsafe()>',owner_name:'Maker',version_id:2,runtime:'klados-expr-v1',source:{files:{'main.expr':'<script>unsafe()</script>'}}},'?id=1');
@@ -33,4 +33,11 @@ test('public saturation keeps inputs and state and does not retry automatically'
  await all.find(n=>n.tag==='form').events.submit({preventDefault(){}});
  assert.match(all.find(n=>n.tag==='pre').textContent,/busy/);assert.equal(b.calls.length,2);
  assert.equal(fields[0].value,'{"move":2}');assert.equal(fields[1].value,'{"n":4}');assert.equal(all.find(n=>n.tag==='button').disabled,false);
+});
+
+test('application discovery can cross pages containing no runnable creations',async()=>{
+ const b=await render({applications:[],has_more:true,next_before_id:51},'?before_id=101');
+ assert.equal(b.calls[0].url,'/api/society/applications?before_id=101');
+ assert.match(b.root.textContent,/No applications on this page/);
+ assert.ok(nodes(b.root).some(n=>n.href==='/society/applications?before_id=51'));
 });

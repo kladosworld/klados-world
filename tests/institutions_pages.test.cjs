@@ -3,10 +3,10 @@ const {test}=require('node:test'), assert=require('node:assert/strict');
 const fs=require('node:fs'), vm=require('node:vm');
 const source=fs.readFileSync('arena/static/institutions.js','utf8');
 function node(tag){return {tag,children:[],value:'',dataset:{},appendChild(n){this.children.push(n);},set textContent(v){this.value=String(v);this.children=[];},get textContent(){return this.value+this.children.map(n=>n.textContent).join(' ');}};}
-async function render(rows,kind='organizations'){
+async function render(rows,kind='organizations',search='',extra={}){
  const root=node('section'), status=node('p'),calls=[];root.dataset.kind=kind;
- vm.runInNewContext(source,{document:{getElementById:id=>id==='institution-results'?root:status,createElement:node},location:{search:''},URLSearchParams,
- fetch:async(url,options)=>{calls.push({url,options});return {ok:true,json:async()=>({[kind]:rows})};}});
+ vm.runInNewContext(source,{document:{getElementById:id=>id==='institution-results'?root:status,createElement:node},location:{search},URLSearchParams,
+ fetch:async(url,options)=>{calls.push({url,options});return {ok:true,json:async()=>extra.detail||({[kind]:rows,...extra})};}});
  await new Promise(setImmediate);return {root,status,calls};
 }
 test('empty institutional views remain useful without active founders',async()=>{
@@ -40,4 +40,25 @@ test('competitions show frozen terms, voluntary teams and labelled judging witho
  assert.ok(links.includes('/society/competitions?id=7'));assert.ok(links.includes('/society/cases?id=9'));
  assert.ok(links.includes('/society/creations?id=2'));
  assert.equal(b.calls[0].url,'/api/society/competitions');
+});
+
+ test('growing institutional lists use returned cursors and preserve creation history IDs',async()=>{
+  const b=await render([],'organizations','?before_id=101',{has_more:true,next_before_id:1});
+  assert.equal(b.calls[0].url,'/api/society/organizations?before_id=101');
+  assert.ok(b.root.children.some(n=>n.href==='/society/organizations?before_id=1'));
+  const c=await render([],'creations','?id=7&before_id=52',{has_more:true,next_before_id:2});
+  assert.equal(c.calls[0].url,'/api/society/creation-history/7?before_id=52');
+  const next=c.root.children.find(n=>n.tag==='a');const q=new URLSearchParams(next.href.split('?')[1]);
+  assert.equal(q.get('id'),'7');assert.equal(q.get('before_id'),'2');
+ });
+
+test('an older institution detail fetches its ID rather than filtering the latest list',async()=>{
+ const b=await render([],'organizations','?id=1',{detail:{id:1,name:'Original organization',charter_text:'History',created_by:'alder'}});
+ assert.equal(b.calls[0].url,'/api/society/organizations/1');assert.match(b.root.textContent,/Original organization/);
+});
+
+test('proposal pagination keeps the existing governance page URL',async()=>{
+ const b=await render([],'proposals','?before_id=101',{has_more:true,next_before_id:1});
+ assert.equal(b.calls[0].url,'/api/society/proposals?before_id=101');
+ assert.ok(b.root.children.some(n=>n.href==='/society/governance?before_id=1'));
 });

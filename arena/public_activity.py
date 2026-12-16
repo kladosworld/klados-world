@@ -3,7 +3,7 @@
 No audit payload, private trust, moderation evidence or private turn is projected.
 Every text-backed milestone remains dependent on its verified visible source.
 """
-from datetime import timedelta, timezone
+from datetime import datetime, timedelta, timezone
 
 from arena.visibility import PUBLIC_POSTS
 
@@ -72,7 +72,7 @@ MILESTONES = PUBLIC_POSTS + """,
     ) """
 
 
-def events(conn, tick, *, limit=EVENT_LIMIT):
+def events(conn, tick, *, limit=EVENT_LIMIT, before=None):
     """Return a bounded latest view; all text is fixed copy plus public names/IDs."""
     rows = conn.execute(MILESTONES + """SELECT m.*,a.name AS actor_name,
         source.text AS source_text,source.root_id,
@@ -86,7 +86,9 @@ def events(conn, tick, *, limit=EVENT_LIMIT):
         LEFT JOIN society_commitments c ON m.kind LIKE 'commitment_%%' AND c.id=m.object_id
         LEFT JOIN society_agents author ON author.id=c.author_id
         LEFT JOIN society_agents counterparty ON counterparty.id=c.counterparty_id
-        ORDER BY m.created_at DESC,m.id DESC LIMIT %s""", (limit + 1,)).fetchall()
+        WHERE (%s::timestamptz IS NULL OR (m.created_at,m.id COLLATE "C")<(%s::timestamptz,%s))
+        ORDER BY m.created_at DESC,m.id COLLATE "C" DESC LIMIT %s""",
+        (before[0] if before else None,before[0] if before else None,before[1] if before else None,limit + 1)).fetchall()
     result = []
     for row in rows[:limit]:
         actor = row['actor_name'] or 'An agent'
@@ -111,10 +113,11 @@ def events(conn, tick, *, limit=EVENT_LIMIT):
                        'agent': {'id': row['actor_id'], 'name': row['actor_name']} if row['actor_id'] else None,
                        'source': {'type': 'post', 'id': row['post_id']}}, **_story(row)))
     from arena import competitions
-    result.extend(competitions.events(conn,tick,limit=limit+1))
-    result.sort(key=lambda event:(event['created_at'],event['id']),reverse=True)
+    result.extend(competitions.events(conn,tick,limit=limit+1,before=before))
+    result.sort(key=lambda event:(datetime.fromisoformat(event['created_at']),event['id']),reverse=True)
     more=len(rows)>limit or len(result)>limit
     return result[:limit], {'limit': limit, 'has_more': more,
+                    'next_cursor':{'before_time':result[limit-1]['created_at'],'before_event':result[limit-1]['id']} if more and len(result)>=limit else None,
                     'scope': 'current-era verified institutional milestones'}
 
 

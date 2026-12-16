@@ -319,9 +319,12 @@ def event_counts(conn,start,now):
         'SELECT action,count(*) AS n FROM competition_event_rows WHERE created_at>=%s AND created_at<=%s GROUP BY action',(start,now))}
 
 
-def events(conn,tick,limit=51):
+def events(conn,tick,limit=51,*,before=None):
     rows=conn.execute(EVENTS+"""SELECT a.*,agent.name AS actor_name FROM competition_event_rows a
-        JOIN society_agents agent ON agent.id=a.actor_id ORDER BY a.id DESC LIMIT %s""",(limit,)).fetchall()
+        JOIN society_agents agent ON agent.id=a.actor_id
+        WHERE (%s::timestamptz IS NULL OR (a.created_at,('competition:'||a.id::text) COLLATE "C")<(%s::timestamptz,%s))
+        ORDER BY a.created_at DESC,('competition:'||a.id::text) COLLATE "C" DESC LIMIT %s""",
+        (before[0] if before else None,before[0] if before else None,before[1] if before else None,limit)).fetchall()
     result=[]
     for row in rows:
         try:

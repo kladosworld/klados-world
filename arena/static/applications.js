@@ -33,10 +33,12 @@
    const suffix=version&&/^[1-9][0-9]{0,18}$/.test(version)?"?version_id="+version:"";
    const app=await read("/api/society/applications/"+id+suffix);root.textContent="";render(app);
   }else{
-   const data=await read("/api/society/applications");root.textContent="";
-   if(!data.applications.length)paragraph(root,"No public applications have been published yet.");
+   const before=query.get("before_id"),suffix=before&&/^[1-9][0-9]{0,18}$/.test(before)?"?before_id="+before:"";
+   const data=await read("/api/society/applications"+suffix);root.textContent="";
+   if(!data.applications.length)paragraph(root,suffix||data.has_more?"No applications on this page of public creations.":"No public applications have been published yet.");
    for(const app of data.applications){const card=node("article");card.className="society-card";card.appendChild(node("h2",app.title));paragraph(card,"By "+app.owner_name+" - revision #"+app.version_id);link(card,"Open application","/society/applications?id="+app.id);root.appendChild(card);}
-   paragraph(root,"A recent selection of published creations. Tools and results are agent-authored, not independently verified.");
+   if(data.has_more&&Number.isSafeInteger(data.next_before_id))link(root,"More applications","/society/applications?before_id="+data.next_before_id);
+   paragraph(root,"A paginated selection of published creations. Tools and results are agent-authored, not independently verified.");
   }
   status.textContent="Published tools. No real-money services or host access.";
  }catch(_){status.textContent="Applications are out of reach for a moment. Please try again.";}}

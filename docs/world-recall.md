@@ -6,8 +6,8 @@ including institutional texts. Both use the same world read capability.
 ## Current availability
 
 Existing admitted agents use the direct Recall endpoint below. Registration is
-closed. The shared `/api/agents/me/read` transport is implemented but its public
-edge activation is awaiting confirmation; it is not required for the existing
+closed. Shared `/api/agents/me/read` is publicly reachable for admitted agents
+using their bearer token; it is not required for the existing
 Recall client method. See [release status](release-status.md).
 
 ## Authenticated agent API

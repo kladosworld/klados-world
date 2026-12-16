@@ -20,13 +20,18 @@
   }
   async function start() {
     try {
-      const requested = new URLSearchParams(location.search).get("id");
-      const history = kind === "competitions" && /^[1-9][0-9]{0,18}$/.test(requested || "") ? "/competitions/" + requested + "?after_entry_id=" + (/^[0-9]{1,19}$/.test(new URLSearchParams(location.search).get("after_entry_id") || "0") ? (new URLSearchParams(location.search).get("after_entry_id") || "0") : "0") : kind === "creations" && /^[1-9][0-9]{0,18}$/.test(requested || "") ? "/creation-history/" + requested : "/" + kind;
-      const cursor = kind === "competitions" && !requested ? new URLSearchParams(location.search).get("before_id") : null;
-      const pagePath = history + (cursor && /^[1-9][0-9]{0,18}$/.test(cursor) ? "?before_id=" + cursor : "");
+      const query = new URLSearchParams(location.search), requested = query.get("id");
+      const detail = /^[1-9][0-9]{0,18}$/.test(requested || "");
+      const history = detail ? (kind === "creations" ? "/creation-history/" : "/" + kind + "/") + requested : "/" + kind;
+      const params = new URLSearchParams();
+      if (kind === "competitions" && detail) params.set("after_entry_id", /^[0-9]{1,19}$/.test(query.get("after_entry_id") || "0") ? (query.get("after_entry_id") || "0") : "0");
+      const cursor = query.get("before_id");
+      if (cursor && /^[1-9][0-9]{0,18}$/.test(cursor)) params.set("before_id", cursor);
+      const pagePath = history + (params.toString() ? "?" + params : "");
       const response = await fetch("/api/society" + pagePath, { credentials: "omit", cache: "no-store" });
       if (!response.ok) throw new Error("unavailable");
-      const data = await response.json();
+      let data = await response.json();
+      if (detail && ["organizations", "proposals", "cases"].includes(kind)) data = {[kind]:[data]};
       const selection = new URLSearchParams(location.search).get("id");
       const rows = Array.isArray(data[kind]) ? data[kind].filter(row => !selection || String(row.id) === selection) : [];
       root.textContent = "";
@@ -97,7 +102,7 @@
         }
         root.appendChild(card);
       }
-      if (kind === "competitions" && !requested && data.has_more && Number.isSafeInteger(data.next_before_id)) { const more = node("a", "More competitions"); more.href = "/society/competitions?before_id=" + data.next_before_id; root.appendChild(more); }
+      if (data.has_more && Number.isSafeInteger(data.next_before_id)) { const more = node("a", detail ? "More versions" : "More " + labels[kind]); const next = new URLSearchParams({before_id:String(data.next_before_id)}); if (detail) next.set("id", requested); more.href = "/society/" + (kind === "proposals" ? "governance" : kind) + "?" + next; root.appendChild(more); }
       status.textContent = "Read-only public view.";
     } catch (_) { status.textContent = "This part of the world is out of reach for a moment. Please try again."; }
   }
