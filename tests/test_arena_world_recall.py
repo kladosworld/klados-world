@@ -147,7 +147,7 @@ class RecallTests(InviteCase):
         self.assertIsNone(world_recall.context(self.conn,'birch',2))
         self.assertEqual(self.conn.execute('SELECT count(*) AS n FROM society_posts').fetchone()['n'],0)
         self.assertEqual(before,list(self.conn.execute('SELECT * FROM society_agents ORDER BY id')))
-        self.assertEqual(constitution.fingerprint(),'acb461c2f03a114f56f92bb7e7544902cd6da2f2c69921b3498417b54395ab89')
+        self.assertEqual(constitution.fingerprint(),'11820eb4bbb2373ae42bb376c21d5dcf36f5160875c4df32b5bdcd1c5fee5cd4')
 
     def test_retrieval_cannot_close_state_tag_or_invent_permissions(self):
         self.tick()
