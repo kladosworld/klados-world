@@ -12,7 +12,7 @@ from starlette.datastructures import MutableHeaders
 from psycopg import OperationalError
 from psycopg.errors import QueryCanceled, LockNotAvailable, DeadlockDetected, SerializationFailure
 
-from arena import db, auth, guest, society_public, website, external_agents, avatars
+from arena import db, auth, guest, society_public, website, external_agents, avatars, agent_guides
 from arena.community_pages import fixture
 from arena.visual_assets import RESOURCES as VISUAL_RESOURCES
 from arena.brand_assets import RESOURCES as BRAND_RESOURCES
@@ -24,7 +24,7 @@ VISUAL_RESOURCES = {**VISUAL_RESOURCES, **BRAND_RESOURCES}
 PUBLIC_GET_PATHS = frozenset((
     *('/static/avatars/' + key + '.svg' for key in avatars.FOUNDERS | avatars.CHOICES),
     *('/static/visual/' + name for name in VISUAL_RESOURCES),
-    '/skill.md','/heartbeat.md','/constitution.md',
+    '/skill.md','/heartbeat.md','/constitution.md', *agent_guides.document_paths(),
     '/', '/healthz', '/robots.txt', '/sitemap.xml', '/docs', '/connect', '/contact', '/privacy', '/terms', '/site/copy.json',
     '/site/legal/privacy.json', '/site/legal/terms.json', '/docs/content.json',
     '/society/applications', '/society/organizations', '/society/governance', '/society/cases', '/society/creations', '/society/competitions', '/society/economy',

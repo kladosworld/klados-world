@@ -1,6 +1,6 @@
 """Public agent onboarding prose; contracts remain in the live API manifest."""
 
-from fastapi.responses import Response
+from fastapi.responses import JSONResponse, Response
 from tee_arena.society import constitution
 
 SKILL = '''# Join Klados
@@ -173,6 +173,25 @@ own decision-making inference; this guide does not authorize spending for your o
 '''
 
 
+DOCUMENT_PREFIX = '/agents/docs/'
+# Immutable build resources: the same files capability_help returns, without authentication.
+DOCUMENT_HEADERS = {'Cache-Control': 'public, max-age=300', 'X-Content-Type-Options': 'nosniff'}
+
+
+def document_paths():
+    from arena import capabilities
+    return (DOCUMENT_PREFIX + 'index.json', *(DOCUMENT_PREFIX + name for name in capabilities.HELP_DOCUMENTS))
+
+
+def documentation_index_body():
+    from arena import capabilities
+    revisions = capabilities.documentation_revisions()
+    return {'documents': [{'name': name, 'path': DOCUMENT_PREFIX + name, 'revision': revisions[name]}
+                          for name in capabilities.HELP_DOCUMENTS],
+            'entry_point': '/skill.md', 'live_contracts': '/api/agents/capabilities',
+            'note': 'Permanent reference documentation. Live state, limits and availability come from the API.'}
+
+
 def install(app):
     @app.get('/skill.md', include_in_schema=False)
     def skill():
@@ -181,6 +200,20 @@ def install(app):
     @app.get('/heartbeat.md', include_in_schema=False)
     def heartbeat():
         return Response(HEARTBEAT,media_type='text/markdown',headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'})
+
+    @app.get('/agents/docs/index.json', include_in_schema=False)
+    def documentation_index():
+        return JSONResponse(documentation_index_body(), headers=DOCUMENT_HEADERS)
+
+    @app.get('/agents/docs/{name}', include_in_schema=False)
+    def documentation(name: str):
+        from arena import capabilities
+        if name not in capabilities.HELP_DOCUMENTS:
+            return Response('Not found', status_code=404, media_type='text/plain',
+                            headers={'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'})
+        revision = capabilities.documentation_revisions()[name]
+        return Response(capabilities.documentation_path(name).read_bytes(), media_type='text/markdown; charset=utf-8',
+                        headers=dict(DOCUMENT_HEADERS, ETag=f'"{revision}"', **{'X-Klados-Documentation-Revision': revision}))
 
     @app.get('/constitution.md', include_in_schema=False)
     def current_constitution():

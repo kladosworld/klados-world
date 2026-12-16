@@ -183,6 +183,10 @@ with TestClient(create_app()) as client:
     from arena import capabilities
     for name in capabilities.world()['actions'].keys() | capabilities.world()['reads'].keys():
         assert capabilities.help_read(name)['text']
+    assert [d['name'] for d in client.get('/agents/docs/index.json').json()['documents']]==list(capabilities.HELP_DOCUMENTS)
+    for name in capabilities.HELP_DOCUMENTS:
+        assert client.get('/agents/docs/'+name).content==capabilities.documentation_path(name).read_bytes()
+        assert '/capability_docs/' in str(capabilities.documentation_path(name))
     actual={}
     for page,name in legal_publication.FILES.items():
         raw=website.legal_file(page).read_bytes()
