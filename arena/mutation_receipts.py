@@ -6,6 +6,8 @@ import re
 from fastapi import HTTPException
 from psycopg.types.json import Jsonb
 
+from arena import request_errors
+
 LOCK_NAMESPACE = 73423302
 
 
@@ -16,10 +18,10 @@ def request_identity(request, body):
     supplied = parsed.get('request_id')
     header = request.headers.get('idempotency-key')
     if header is not None and supplied is not None and header != supplied:
-        raise HTTPException(400, 'Conflicting request id')
+        raise request_errors.conflicting_request_id()
     key = header if header is not None else supplied
     if not isinstance(key, str) or re.fullmatch(r'[A-Za-z0-9_.-]{1,80}', key) is None:
-        raise HTTPException(400, 'Idempotency-Key required')
+        raise request_errors.idempotency_key_required()
     parsed.pop('request_id', None)
     digest = hashlib.sha256(json.dumps(parsed, sort_keys=True, separators=(',', ':'),
                                         ensure_ascii=False).encode('utf-8')).hexdigest()
@@ -36,7 +38,7 @@ def begin(conn, scope, key, endpoint, digest):
                         (scope, key)).fetchone()
     if row is not None:
         if row['endpoint'] != endpoint or row['body_sha256'] != digest:
-            raise HTTPException(409, 'Request id already used')
+            raise request_errors.request_id_reused()
         if row['credential_once']:
             # Never retain/reissue a bearer token to make a lost response convenient.
             raise HTTPException(409, 'Credential already issued; verified owner recovery required')
