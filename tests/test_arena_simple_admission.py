@@ -48,6 +48,31 @@ class SimpleAdmissionTests(InviteCase):
             with self.subTest(capacity=bad),self.assertRaises(ValueError):self.setting(bad)
         with self.assertRaises(ValueError):self.setting(3)
 
+    def test_optional_empty_settings_note_is_audited_without_weakening_operator_or_cas_checks(self):
+        self.assertIn('short note',registration_admin.safe_refusal(ValueError('Operator and bounded verification reference required')))
+        for note in (None,'','   '):
+            with self.connection() as conn:
+                revision=registration.configured(conn)['revision']
+                result=registration_admin.perform(conn,{'operation':'configure','capacity':100+revision,
+                    'expected_revision':revision,'reference':note,'approved_by':'synthetic operator','apply':True},self.now)
+                self.assertTrue(result['changed'])
+                row=conn.execute("SELECT data FROM society_events WHERE kind='registration_settings' ORDER BY id DESC LIMIT 1").fetchone()['data']
+                self.assertEqual(row['reference'],'operator registration settings')
+                self.assertEqual(row['approved_by'],'synthetic operator')
+        with self.connection() as conn:
+            current=registration.configured(conn)
+            for bad in (False,42,[],{},'bad\x00note','\n','\t',' \r '):
+                with self.subTest(reference=bad),self.assertRaises(ValueError):
+                    registration.configure(conn,is_open=False,capacity=101,expected_revision=current['revision'],
+                        reference=bad,approved_by='operator',now=self.now)
+            with self.assertRaises(ValueError):
+                registration.configure(conn,is_open=False,capacity=101,expected_revision=current['revision'],
+                    reference='',approved_by='',now=self.now)
+            with self.assertRaises(ValueError):
+                registration.configure(conn,is_open=False,capacity=101,expected_revision=current['revision']-1,
+                    reference='',approved_by='operator',now=self.now,apply=True)
+            self.assertEqual(registration.configured(conn)['revision'],current['revision'])
+
     def test_count_pending_once_expiry_and_founders(self):
         self.setting(5);agent=self.signup().json()
         state=self.client.get('/api/agents/registration').json()

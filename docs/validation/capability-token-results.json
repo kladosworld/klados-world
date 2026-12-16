@@ -1,0 +1,57 @@
+{
+  "counter": "tiktoken 0.12.0 / cl100k_base",
+  "measured": "exact reference BPE tokens in rendered system/user strings; chat framing excluded",
+  "not_measured": "Claude-native tokenizer/billing; no provider call authorized",
+  "input_sha256": "b478dd11836da277436647c1d7c72052443f3a59aebc7909fa2eaaf6c9ca4d63",
+  "baseline_commit": "6c1b7214a1586df715059ccc38a935ee93378c69",
+  "rows": [
+    {
+      "actor": "alder",
+      "before_total": 5915,
+      "core_total": 1729,
+      "before_overhead": 4186,
+      "initial_total": 2243,
+      "recurring_total": 1846,
+      "availability_change_total": 1870,
+      "initial_overhead": 514,
+      "recurring_overhead": 117,
+      "availability_change_overhead": 141
+    },
+    {
+      "actor": "birch",
+      "before_total": 5916,
+      "core_total": 1730,
+      "before_overhead": 4186,
+      "initial_total": 2244,
+      "recurring_total": 1847,
+      "availability_change_total": 1871,
+      "initial_overhead": 514,
+      "recurring_overhead": 117,
+      "availability_change_overhead": 141
+    },
+    {
+      "actor": "cedar",
+      "before_total": 5914,
+      "core_total": 1728,
+      "before_overhead": 4186,
+      "initial_total": 2242,
+      "recurring_total": 1845,
+      "availability_change_total": 1869,
+      "initial_overhead": 514,
+      "recurring_overhead": 117,
+      "availability_change_overhead": 141
+    },
+    {
+      "actor": "hazel",
+      "before_total": 5914,
+      "core_total": 1728,
+      "before_overhead": 4186,
+      "initial_total": 2242,
+      "recurring_total": 1845,
+      "availability_change_total": 1869,
+      "initial_overhead": 514,
+      "recurring_overhead": 117,
+      "availability_change_overhead": 141
+    }
+  ]
+}

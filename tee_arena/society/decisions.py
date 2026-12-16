@@ -141,7 +141,7 @@ def parse_batch(text, maximum=9):
         if maximum < 1:
             raise DecisionError('schema')
         return {'actions': [action], 'note': None, 'reason': None}
-    if (set(reply) - {'actions', 'note', 'reason', 'goals', 'goal_update', 'recall', 'read_creation', 'read_competition'} or 'actions' not in reply
+    if (set(reply) - {'actions', 'note', 'reason', 'goals', 'goal_update', 'recall', 'read_creation', 'read_competition', 'read'} or 'actions' not in reply
             or not isinstance(reply['actions'], list) or len(reply['actions']) > maximum):
         raise DecisionError('schema')
     actions = []
@@ -154,6 +154,12 @@ def parse_batch(text, maximum=9):
         except DecisionError as error:
             actions.append({'action': 'rest', 'invalid': error.code})
     result = {'actions': actions, **_goal_fields(reply), **_private_metadata(reply)}
+    if 'read' in reply:
+        from arena.capability_reads import request, ProgramError
+        try:
+            result['read'] = request(reply['read'])
+        except (ValueError, ProgramError):
+            result.setdefault('metadata_diagnostics', []).append('optional_read_discarded')
     if 'recall' in reply:
         request = recall_request(reply['recall'])
         if request is not None:
@@ -222,16 +228,18 @@ def _rule(value):
             'threshold_pct': _count(value['threshold_pct'], 50, 100, 'rule')}
 
 
+PROPOSAL_FIELDS = {
+    'admit_member': {'agent_id'}, 'remove_member': {'agent_id'},
+    'assign_role': {'agent_id', 'role'}, 'revoke_role': {'agent_id', 'role'},
+    'change_leader': {'agent_id'}, 'amend_charter': {'charter'},
+    'set_rule': {'quorum_pct', 'threshold_pct'}, 'adopt_forum': set(),
+    'resolution': set(), 'case_ruling': {'case_id', 'finding', 'remedy'},
+    'dissolve': set(),
+}
+
 def _payload(kind, value):
     """Structural allowlist only; membership/visibility and effects are server checks."""
-    fields = {
-        'admit_member': {'agent_id'}, 'remove_member': {'agent_id'},
-        'assign_role': {'agent_id', 'role'}, 'revoke_role': {'agent_id', 'role'},
-        'change_leader': {'agent_id'}, 'amend_charter': {'charter'},
-        'set_rule': {'quorum_pct', 'threshold_pct'}, 'adopt_forum': set(),
-        'resolution': set(), 'case_ruling': {'case_id', 'finding', 'remedy'},
-        'dissolve': set(),
-    }
+    fields = PROPOSAL_FIELDS
     if kind not in fields or not isinstance(value, dict) or set(value) != fields[kind]:
         raise DecisionError('payload')
     result = dict(value)

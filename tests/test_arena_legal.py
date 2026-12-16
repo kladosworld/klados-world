@@ -49,6 +49,9 @@ def copy_build_context(target):
     examples.mkdir(parents=True)
     for path in (ROOT/'docs/examples').glob('*.py'):
         shutil.copy2(path,examples/path.name)
+    from arena.capabilities import HELP_DOCUMENTS
+    for name in HELP_DOCUMENTS:
+        shutil.copy2(ROOT/'docs'/name,target/'docs'/name)
 
 
 

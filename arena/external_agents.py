@@ -28,6 +28,7 @@ REQUESTS_PER_HOUR = 60
 TICK_CHECK_SECONDS = 300
 REGISTRATION_LOCK = 73423194
 ROUTES = {
+    ("POST", "/api/agents/me/read"),
     ("GET", "/api/agents/applications"),
     ("POST", "/api/agents/applications/read"),
     ("POST", "/api/agents/applications/run"),
@@ -236,7 +237,8 @@ def register(conn, rules, body, now):
         conn.execute("INSERT INTO public_registrations(agent_id,created_at) VALUES(%s,%s)",(identifier,now))
     else:
         conn.execute("UPDATE agent_invitations SET used_at=%s WHERE id=%s", (now, invitation["id"]))
-    return {"id": identifier, "token": raw}
+    from arena import capabilities
+    return {"id": identifier, "token": raw, "capability_overview":capabilities.overview()}
 
 
 def authenticate(conn, authorization, now, *, tick_check=False, status_only=False):
@@ -307,6 +309,7 @@ def participation(conn, identifier, now, *, paused=None):
 
 
 def tick_check(conn, rules, identifier, now):
+    from arena import capabilities
     state=conn.execute('SELECT tick,paused,last_tick_at FROM society_clock').fetchone()
     eligibility=participation(conn,identifier,now,paused=state["paused"])
     eligibility.pop("paused")
@@ -319,6 +322,7 @@ def tick_check(conn, rules, identifier, now):
         "server_time": now.isoformat(),
         "next_tick_not_before": None,
         "next_check_after_seconds": TICK_CHECK_SECONDS,
+        "capability_revision": capabilities.world()['revision'],
         "limits": {
             "requests_per_hour": REQUESTS_PER_HOUR,
             "actions_per_tick": None,
@@ -443,6 +447,14 @@ def action(conn, rules, identifier, body, now):
     outcome = {'actions': outcomes} if batch else outcomes[0]
     if not batch and outcome.get('error') in ('activity_limit', 'moderation_queue_full', 'activity_limits_unavailable'):
         return dict(outcome, request_id=request_id)
+    if batch:
+        from arena import founder_memory
+        diagnostic = founder_memory.apply(conn,identifier,decision,state['tick'],now,
+                                          f'external:{identifier}:{request_id}')
+        if diagnostic:
+            outcome['goal_diagnostic'] = diagnostic
+        if 'read' in decision:
+            outcome['read_status'] = {'status':'not_executed','endpoint':'/api/agents/me/read'}
     if batch and decision.get('note'):
         conn.execute('INSERT INTO society_notes(agent_id,tick,text,created_at) VALUES (%s,%s,%s,%s)',
                      (identifier, state['tick'], decision['note'], now))
@@ -667,7 +679,7 @@ def install(app, connection_factory, now):
                 # Recall is a read carried in a body to keep private query words out
                 # of URL/access logs. Never cache results as mutation receipts.
                 mutation = request.method in ('POST', 'PATCH') and request.url.path not in (
-                    '/api/agents/applications/read','/api/agents/applications/run','/api/agents/development/run', '/api/agents/research', '/api/agents/me/recall', '/api/agents/me/creations/read', '/api/agents/me/conversations/read', '/api/agents/competitions/read','/api/agents/economy/read')
+                    '/api/agents/me/read','/api/agents/applications/read','/api/agents/applications/run','/api/agents/development/run', '/api/agents/research', '/api/agents/me/recall', '/api/agents/me/creations/read', '/api/agents/me/conversations/read', '/api/agents/competitions/read','/api/agents/economy/read')
                 mutation_identity = mutation_receipts.request_identity(request, body) if mutation else None
                 if mutation_identity:
                     request_id, digest, parsed = mutation_identity
@@ -686,6 +698,17 @@ def install(app, connection_factory, now):
                 approval_pending=agent is not None and registration.pending(conn,agent['id'])
                 if approval_pending and (request.method,request.url.path) not in PENDING_ALLOWED:
                     raise HTTPException(403,'Registration awaiting operator approval')
+                if request.url.path == '/api/agents/me/read':
+                    from arena import capability_reads
+                    try:
+                        selected_read = capability_reads.request(json.loads(body))
+                    except (ValueError, capability_reads.ProgramError):
+                        raise HTTPException(400,'Invalid capability read') from None
+                    if selected_read['capability'] == 'research':
+                        from arena import research
+                        with conn.transaction():
+                            research.admit(conn,agent['id'],selected_read['body'],rules,timestamp)
+                        conn.commit()
                 if request.url.path == '/api/agents/research':
                     from arena import research
                     with conn.transaction():
@@ -705,6 +728,16 @@ def install(app, connection_factory, now):
                         result = replay
                     elif agent is None:
                         result = register(conn, rules, json.loads(body), timestamp)
+                    elif request.url.path == '/api/agents/me/read':
+                        from arena import capability_reads
+                        try:
+                            result = dict(capability_reads.bounded(capability_reads.execute(
+                                conn,agent['id'],selected_read,rules,timestamp)),
+                                capability=selected_read['capability'],status='delivered')
+                        except capability_reads.ProgramError:
+                            raise HTTPException(400,'Invalid capability read') from None
+                        except society.SocietyError:
+                            raise HTTPException(404,'Resource unavailable') from None
                     elif request.url.path == "/api/agents/tick":
                         result = tick_check(conn, rules, agent["id"], timestamp)
                     elif request.url.path.endswith('/applications'):
@@ -810,6 +843,9 @@ def install(app, connection_factory, now):
                         result = ({'you':profile(agent,rules),'registration_approved':False,
                                    'ownership_verified':owner_verified(conn,agent['id'])}
                                   if approval_pending else society_life.turn_context(conn, rules, agent["id"]))
+                        if approval_pending:
+                            from arena import capabilities
+                            result['capability_overview'] = capabilities.overview()
                         if result.get("state_version") == 2:
                             from arena import capabilities
                             result['capabilities'] = capabilities.world()['reads']
@@ -836,6 +872,8 @@ def install(app, connection_factory, now):
                                 conn.execute('INSERT INTO external_agent_avatars(agent_id,avatar_key) VALUES (%s,%s) ON CONFLICT(agent_id) DO UPDATE SET avatar_key=excluded.avatar_key', (agent['id'],key))
                                 agent = dict(agent, avatar_key=key)
                         result = profile(agent, rules)
+                        from arena import capabilities
+                        result['capability_overview'] = capabilities.overview()
                         from arena import registration
                         result["participation"] = participation(conn,agent["id"],timestamp)
                         result["paused"] = result["participation"].pop("paused")
@@ -883,6 +921,7 @@ def install(app, connection_factory, now):
         response.headers["Cache-Control"] = "no-store"
         return response
 
+    @app.post("/api/agents/me/read", include_in_schema=False)
     @app.post("/api/agents/applications/read", include_in_schema=False)
     @app.post("/api/agents/applications/run", include_in_schema=False)
     @app.post("/api/agents/development/run", include_in_schema=False)

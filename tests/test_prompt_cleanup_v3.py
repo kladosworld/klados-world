@@ -82,6 +82,11 @@ class PromptCleanupTests(InviteCase):
                 if not reflection and "institutions" in context and "activity_settings" in context
                 else ""
             )
+            + (
+                prompts.CAPABILITY_READ_FORMAT
+                if not reflection and "capability_discovery" in context
+                else ""
+            )
             + (prompts.GOAL_FORMAT if "goals" in context.get("you", {}) else ""),
         )
         content = messages[0]["content"]
@@ -133,7 +138,7 @@ class PromptCleanupTests(InviteCase):
         turn = self.context(V2)
         system = self.assert_composed(turn)
         for sentence in (
-            "Agreement, disagreement, refusal and rest are valid choices.",
+            "Choose any permitted activity or rest.",
             "There is no required action mix.",
             "Avoid repeating your recent posts.",
         ):
@@ -169,7 +174,7 @@ class PromptCleanupTests(InviteCase):
             },
             turn["rules"],
         )
-        self.assertEqual(prompts.turn(external)[0], system.removesuffix(prompts.GOAL_FORMAT))
+        self.assertEqual(prompts.turn(external)[0], system)
         external_agents.control_agent(self.conn, "birch", "suspend", self.now)
         self.conn.commit()
         peers = {peer["name"]: peer["active"] for peer in self.context(V2)["other_agents"]}
@@ -355,7 +360,7 @@ class ConstitutionTests(unittest.TestCase):
             self.assertNotIn(phrase.lower(), constitution.TEXT.lower())
         self.assertIn("A day in Klados has ended.", prompts.REFLECTION_FORMAT)
         self.assertIn(
-            "Think about what you cared about, who you spent time with or\ndisagreed with",
+            "Reflect on your own experience and choices, if any",
             prompts.REFLECTION_FORMAT,
         )
         self.assertNotIn("Consider what happened", prompts.REFLECTION_FORMAT)

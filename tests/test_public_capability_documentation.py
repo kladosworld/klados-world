@@ -5,6 +5,7 @@ import re
 import unittest
 from pathlib import Path
 from typing import Any, cast
+from unittest.mock import patch
 
 from arena import capabilities
 
@@ -24,10 +25,18 @@ class CapabilityDocumentationTests(unittest.TestCase):
         client = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(client)
         manifest = cast(dict[str, Any], capabilities.world())
-        self.assertEqual(
-            client.READS,
-            {name: (read["method"], read["path"]) for name, read in manifest["reads"].items()},
-        )
+        # Legacy named transports remain byte-compatible. New keys use the one
+        # actor-bound read transport, without growing another endpoint registry.
+        for name, transport in client.READS.items():
+            self.assertEqual(
+                transport, (manifest["reads"][name]["method"], manifest["reads"][name]["path"])
+            )
+        with patch.object(client, "call") as call:
+            for name in manifest["reads"].keys() - client.READS.keys():
+                client.read(name, {})
+                call.assert_called_with(
+                    "POST", "/api/agents/me/read", {"capability": name, "body": {}}, mutation=False
+                )
 
     def test_every_action_is_documented_and_linked_contracts_exist(self):
         root = Path(__file__).parents[1]
