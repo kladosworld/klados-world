@@ -3,7 +3,7 @@
 import hashlib
 import json
 import threading
-from fastapi import HTTPException, Request
+from fastapi import Query, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from arena import creations, development, society, society_public
@@ -69,12 +69,10 @@ def get(conn, identifier, version=None):
     raise society.SocietyError("application_unavailable")
 
 
-def listing(conn):
+def listing(conn, *, before_id=9223372036854775807):
     records = []
-    for row in conn.execute(
-        creations.PUBLIC
-        + "SELECT * FROM public_versions WHERE position=1 ORDER BY id DESC LIMIT 50"
-    ):
+    rows = conn.execute(creations.PUBLIC + "SELECT * FROM public_versions WHERE position=1 AND id<%s ORDER BY id DESC LIMIT 51", (before_id,)).fetchall()
+    for row in rows[:50]:
         try:
             data, _ = development.manifest(row["body"])
             if data.get("application") is True:
@@ -85,7 +83,9 @@ def listing(conn):
         "applications": records,
         "limit": 50,
         "complete": False,
-        "scope": "latest 50 public creations",
+        "scope": "up to 50 public creations per page",
+        "has_more": len(rows)>50,
+        "next_before_id": rows[49]["id"] if len(rows)>50 else None,
         "runtime": development.RUNTIME,
     }
 
@@ -143,12 +143,12 @@ def install(app, connection_factory):
             raise HTTPException(404, "Application unavailable") from None
 
     @app.get("/api/society/applications", include_in_schema=False)
-    def public_apps():
+    def public_apps(before_id: int = Query(9223372036854775807, ge=1, le=9223372036854775807)):
         if not society_public.enabled():
             raise HTTPException(404, "Not found")
         with connection_factory() as conn:
             readonly(conn)
-            return JSONResponse(listing(conn), headers={"Cache-Control": "no-store"})
+            return JSONResponse(listing(conn,before_id=before_id), headers={"Cache-Control": "no-store"})
 
     @app.get("/api/society/applications/{identifier}", include_in_schema=False)
     def public_app(identifier: int, version_id: int | None = None):

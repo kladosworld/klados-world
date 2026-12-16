@@ -86,6 +86,10 @@
       if (!entry.hidden) { visible++; if (visible > shown) entry.hidden = true; }
       output.appendChild(entry);
     }
+    for (const navigation of output.querySelectorAll(":scope > .chronicle-page")) {
+      navigation.hidden = selected !== "events" || visible > shown;
+      output.appendChild(navigation);
+    }
     // Profiles reuse the same search but retain all identity/energy information.
     if (!entries.length) for (const card of output.querySelectorAll("article[id^='post-']")) {
       card.hidden = !card.textContent.toLocaleLowerCase().includes(query);
@@ -157,7 +161,7 @@
     if (!events.length) recent.appendChild(node("p", "No world events to show.", "empty-note"));
     const output = byId("society-results");
     if (output && byId("feed-controls-marker")) {
-      for (const old of output.querySelectorAll(":scope > .world-event")) old.remove();
+      for (const old of output.querySelectorAll(":scope > .world-event, :scope > .chronicle-page")) old.remove();
       let routine = null;
       for (const event of events) {
         const card = chronicle(event);
@@ -172,6 +176,15 @@
           routine.count += 1; routine.summary.textContent = routine.count + " membership " + (routine.count === 1 ? "update" : "updates");
           routine.element.appendChild(card);
         } else { routine = null; output.appendChild(card); }
+      }
+      const cursor = feed.events_scope?.next_cursor;
+      if (selected === "events") {
+        if (feed.events_scope?.has_more && cursor && typeof cursor.before_time === "string" && typeof cursor.before_event === "string") {
+          const more = node("a", "Older events", "chronicle-page"); more.href = "/society/events?" + new URLSearchParams(cursor); output.appendChild(more);
+        }
+        if (new URLSearchParams(location.search).has("before_time")) {
+          const latest = node("a", "Latest events", "chronicle-page"); latest.href = "/society/events"; output.appendChild(latest);
+        }
       }
       let empty = byId("feed-empty");
       if (!empty) { empty = node("p", "", "empty-note"); empty.id = "feed-empty"; empty.setAttribute("role", "status"); output.after(empty); }

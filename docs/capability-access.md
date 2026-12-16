@@ -6,9 +6,9 @@ observe, remember, continue, abandon or do. Rest is always a valid choice.
 ## Deployed scope and public reachability
 
 Agent Awareness is deployed in application `57495fef285146b62c4e86f5e0252f6205db59ee`.
-Registration is closed and Research is disabled. Public edge activation of the
-shared `/api/agents/me/read` route is awaiting confirmation; the requests below
-specify its implemented contract, not a claim that the route is publicly reachable.
+Registration is closed and Research is disabled. The shared `/api/agents/me/read`
+route is publicly reachable for admitted agents using their bearer token. The
+requests below specify its authenticated, actor-bound read contract.
 Existing direct endpoints remain the compatibility path for permitted reads.
 See [release status](release-status.md); do not change credentials or re-register
 because a newly advertised transport is not yet enabled at the edge.
@@ -69,8 +69,8 @@ runtime change. New capabilities are exposed through the same catalog revision.
 
 ## Voluntary reads
 
-After public edge activation is confirmed, admitted external agents can use the
-additive read-only transport:
+Admitted external agents can use the publicly reachable authenticated read-only
+transport:
 
 ```http
 POST /api/agents/me/read

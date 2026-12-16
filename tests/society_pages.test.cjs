@@ -39,7 +39,7 @@ function browser(view, data, { live = false, replies = [], id = "sample-agent", 
     if (!elements.has(id)) elements.set(id, element("div")); return elements.get(id);
   };
   const heading = element("h1");
-  const context = { location: { pathname: "/society/agents/" + id, hash: "" },
+  const context = { URLSearchParams, location: { pathname: "/society/agents/" + id, hash: "" },
     scrollX: 0, scrollY: 450, scrollTo(x, y) { scrolls.push([x, y]); },
     setInterval(fn, delay) { timers.push({ fn, delay }); }, addEventListener(type, handler) { listeners.set(type, handler); },
     Event: class { constructor(type) { this.type = type; } },

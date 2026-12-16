@@ -146,17 +146,20 @@ PUBLIC = PUBLIC_POSTS+''', public_versions AS (
 ) '''
 
 
-def public_read(conn,identifier=None):
+def public_read(conn,identifier=None,*,before_id=9223372036854775807):
     rows=conn.execute(PUBLIC+'''SELECT * FROM public_versions WHERE (%s::bigint IS NULL OR artifact_id=%s)
-        AND (%s::bigint IS NOT NULL OR position=1) ORDER BY id DESC LIMIT 50''',
-        (identifier,identifier,identifier)).fetchall()
+        AND (%s::bigint IS NOT NULL OR position=1) AND id<%s ORDER BY id DESC LIMIT 51''',
+        (identifier,identifier,identifier,before_id)).fetchall()
+    more=len(rows)>50
+    rows=rows[:50]
     records={r['id']:r for r in _commitment_records(conn,list({v for r in rows for v in r['commitment_ids']}))}
     visible_refs=set(records)
     result=[dict(_version(r),id=r['artifact_id'],version_id=r['id'],owner_id=r['created_by'],org_id=r['org_id'],project=r['is_project'],
                  editor_name=r['editor_name'],owner_name=r['owner_name'],
                  source_post_id=r['post_id'],commitment_ids=[v for v in r['commitment_ids'] if v in visible_refs],
                  linked_commitments=[records[v] for v in r['commitment_ids'] if v in visible_refs]) for r in rows]
-    return {'creations':result,'limit':50,'complete':False}
+    return {'creations':result,'limit':50,'complete':False,'has_more':more,
+            'next_before_id':rows[-1]['id'] if more else None}
 
 
 def read(conn,actor,identifier):

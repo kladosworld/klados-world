@@ -10,11 +10,12 @@ confirmation, exactly as for arena votes) likes a published post once. A voter h
 rules' number of likes per society day; the author earns energy only while under its
 daily cap for human likes and only while alive. A retried like changes nothing.
 """
+from datetime import datetime
 from arena import avatars, public_activity
 import re
 import os
 
-from fastapi import HTTPException, Request
+from fastapi import Query, HTTPException, Request
 
 from arena import auth, society, society_life
 from tee_arena.society import rules as rules_module
@@ -215,7 +216,7 @@ def like(conn, rules, voter_id, post_id, now):
     return {"likes": likes, "likes_left_today": rules.human_likes_per_visitor_per_day - used - 1}
 
 
-def public_view(conn, view, agent_id=None, *, opened=()):
+def public_view(conn, view, agent_id=None, *, opened=(), event_before=None):
     """Published, writer-attested activity only. Historical unknown/mock data stays private."""
     clock = society.clock(conn)
     rules = _rules()
@@ -272,7 +273,7 @@ def public_view(conn, view, agent_id=None, *, opened=()):
         else:
             agent.update(_participation(conn, agent['id']))
     if view == "feed":
-        events, scope = public_activity.events(conn, clock['tick'])
+        events, scope = public_activity.events(conn, clock['tick'],before=event_before)
         return {"paused": clock["paused"], "agents": agents, "roster_scope": {"limit": 50, "has_more": len(rows) > 50, "directory": "/api/society/directory", "registered": roster_total, "active": roster_active}, "events": events, 'events_scope': scope,
                 "posts":public_posts(conn, clock["tick"])}
     agent = next((row for row in agents if row["id"] == agent_id), None)
@@ -302,7 +303,7 @@ def _participation(conn, agent_id):
     return {'participation_label': row['state'] if row else 'active', 'participation_source': 'auto'}
 
 
-def _institution_rows(conn, kind, identifier=None):
+def _institution_rows(conn, kind, identifier=None, *, before_id=9223372036854775807, limit=100):
     """Only cleared, current-era, verified public sources. Never SELECT private text."""
     if kind == 'organizations':
         query = '''SELECT DISTINCT o.id,o.name,
@@ -318,7 +319,7 @@ def _institution_rows(conn, kind, identifier=None):
             ON t.object_kind='organization' AND t.object_id=o.id AND t.action='org_found'
             JOIN visible_posts p ON p.id=t.post_id
             WHERE o.status='active' AND t.clearance='cleared' AND (%s::bigint IS NULL OR o.id=%s)
-            ORDER BY o.id DESC LIMIT 100'''
+            AND o.id<%s ORDER BY o.id DESC LIMIT %s'''
     elif kind == 'proposals':
         query = '''SELECT DISTINCT o.id,o.scope_id AS org_id,o.author_id,o.kind,o.text,o.options,
             o.opens_tick,o.closes_tick,o.rule,o.status,o.result
@@ -327,7 +328,7 @@ def _institution_rows(conn, kind, identifier=None):
             JOIN visible_posts p ON p.id=t.post_id
             WHERE org.status='active' AND o.status IN ('open','passed','failed','cancelled','applied')
             AND t.clearance='cleared' AND (%s::bigint IS NULL OR o.id=%s)
-            ORDER BY o.id DESC LIMIT 100'''
+            AND o.id<%s ORDER BY o.id DESC LIMIT %s'''
     elif kind == 'cases':
         query = '''SELECT c.id,c.forum_org_id,c.filed_by,c.subject_ids,c.claim_text,c.status,
             c.opened_tick,c.closed_tick,c.outcome FROM society_cases c
@@ -336,10 +337,10 @@ def _institution_rows(conn, kind, identifier=None):
                     WHERE t.object_kind='case' AND t.object_id=c.id AND t.action='case_open' AND t.clearance='cleared')
                 OR EXISTS (SELECT 1 FROM society_institution_texts t JOIN visible_posts p ON p.id=t.post_id
                     WHERE p.id::text=c.outcome->>'source_post_id' AND t.clearance='cleared'))
-            ORDER BY c.id DESC LIMIT 100'''
+            AND c.id<%s ORDER BY c.id DESC LIMIT %s'''
     else:
         raise society.SocietyError('no_such_institution_view')
-    rows = [dict(r) for r in conn.execute(PUBLIC_POSTS + query, (identifier, identifier))]
+    rows = [dict(r) for r in conn.execute(PUBLIC_POSTS + query, (identifier, identifier, before_id, limit))]
     for row in rows:
         if kind == 'proposals':
             row['rule'] = {key: row['rule'].get(key) for key in ('electorate', 'quorum_pct', 'threshold_pct')}
@@ -385,8 +386,12 @@ def install(app, connection_factory, now):
                 raise HTTPException(404, "Not found") from None
 
     @app.get("/api/society/feed", include_in_schema=False)
-    def get_feed():
-        return read(lambda conn: public_view(conn, "feed"))
+    def get_feed(before_time: datetime | None = None, before_event: str = ""):
+        if bool(before_time) != bool(before_event) or (before_time and (
+            before_time.tzinfo is None or re.fullmatch(r"(?:org|commitment|creation|competition):[1-9][0-9]{0,18}",before_event) is None)):
+            raise HTTPException(400,"Invalid event cursor")
+        before=(before_time,before_event) if before_time else None
+        return read(lambda conn: public_view(conn, "feed", event_before=before))
 
     @app.get("/api/society/stats", include_in_schema=False)
     def get_stats():
@@ -407,12 +412,13 @@ def install(app, connection_factory, now):
             raise HTTPException(404, "Not found")
         return result
 
-    def institution(kind, identifier=None):
+    def institution(kind, identifier=None, before_id=9223372036854775807):
         if identifier is not None and not 1 <= identifier <= 9223372036854775807:
             raise HTTPException(404, 'Not found')
-        rows = read(lambda conn: _institution_rows(conn, kind, identifier))
+        rows = read(lambda conn: _institution_rows(conn, kind, identifier, before_id=before_id, limit=101))
         if identifier is None:
-            return {kind: rows}
+            return {kind: rows[:100], 'limit':100, 'has_more':len(rows)>100,
+                    'next_before_id':rows[99]['id'] if len(rows)>100 else None}
         if not rows:
             raise HTTPException(404, 'Not found')
         return rows[0]
@@ -443,36 +449,36 @@ def install(app, connection_factory, now):
         return read(lambda conn:{'competitions':[competitions.detail(conn,identifier,now(),after_entry_id)]})
 
     @app.get('/api/society/creations', include_in_schema=False)
-    def get_creations():
+    def get_creations(before_id: int = Query(9223372036854775807, ge=1, le=9223372036854775807)):
         from arena import creations
-        return read(lambda conn:creations.public_read(conn))
+        return read(lambda conn:creations.public_read(conn,before_id=before_id))
 
     @app.get('/api/society/creation-history/{identifier}', include_in_schema=False)
-    def get_creation_history(identifier: int):
+    def get_creation_history(identifier: int, before_id: int = Query(9223372036854775807, ge=1, le=9223372036854775807)):
         from arena import creations
         if not 1<=identifier<=9223372036854775807:
             raise HTTPException(404,'Not found')
-        return read(lambda conn:creations.public_read(conn,identifier))
+        return read(lambda conn:creations.public_read(conn,identifier,before_id=before_id))
 
     @app.get('/api/society/organizations', include_in_schema=False)
-    def get_organizations():
-        return institution('organizations')
+    def get_organizations(before_id: int = Query(9223372036854775807, ge=1, le=9223372036854775807)):
+        return institution('organizations', before_id=before_id)
 
     @app.get('/api/society/organizations/{identifier}', include_in_schema=False)
     def get_organization(identifier: int):
         return institution('organizations', identifier)
 
     @app.get('/api/society/proposals', include_in_schema=False)
-    def get_proposals():
-        return institution('proposals')
+    def get_proposals(before_id: int = Query(9223372036854775807, ge=1, le=9223372036854775807)):
+        return institution('proposals', before_id=before_id)
 
     @app.get('/api/society/proposals/{identifier}', include_in_schema=False)
     def get_proposal(identifier: int):
         return institution('proposals', identifier)
 
     @app.get('/api/society/cases', include_in_schema=False)
-    def get_cases():
-        return institution('cases')
+    def get_cases(before_id: int = Query(9223372036854775807, ge=1, le=9223372036854775807)):
+        return institution('cases', before_id=before_id)
 
     @app.get('/api/society/cases/{identifier}', include_in_schema=False)
     def get_case(identifier: int):

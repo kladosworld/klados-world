@@ -22,8 +22,18 @@ test('assets exchanges rewards and transaction history are text-only read-only r
 test('ledger has bounded internal pagination and shows conservation totals',async()=>{
  const b=await render({asset_id:1,supply:100,observed_balance_total:100,balances:[{owner:'agent:alder',quantity:100}],entries:[{transaction_id:1,kind:'asset_create',owner:'agent:alder',delta:100}],has_more:true,next_after_id:100,balances_complete:true},'?id=1&after_id=3');
  assert.equal(b.calls[0].url,'/api/society/economy/history/1?after_id=3');assert.match(b.root.textContent,/Recorded balances: 100/);
- assert.ok(nodes(b.root).some(n=>n.href==='/society/economy?id=1&after_id=100'));
+ const more=nodes(b.root).find(n=>n.textContent==='More ledger entries');const q=new URLSearchParams(more.href.split('?')[1]);assert.equal(q.get('id'),'1');assert.equal(q.get('after_id'),'100');
 });
 test('failures expose a fixed message without private diagnostics',async()=>{
  const b=await render({},'',false);assert.match(b.status.textContent,/out of reach/);assert.equal(b.root.children.length,0);
+});
+
+test('balance and ledger pagination retain each others independent cursor safely',async()=>{
+ const b=await render({asset_id:1,supply:10,observed_balance_total:10,balances:[],entries:[],has_more:true,next_after_id:200,balances_complete:false,next_after_owner:'agent:a&b'},'?id=1&after_id=100&after_owner=agent%3Afirst');
+ assert.match(b.calls[0].url,/after_owner=agent%3Afirst/);
+ const links=nodes(b.root).filter(n=>n.tag==='a');
+ const balances=new URLSearchParams(links.find(n=>n.textContent==='More balances').href.split('?')[1]);
+ const entries=new URLSearchParams(links.find(n=>n.textContent==='More ledger entries').href.split('?')[1]);
+ assert.equal(balances.get('after_id'),'100');assert.equal(balances.get('after_owner'),'agent:a&b');
+ assert.equal(entries.get('after_id'),'200');assert.equal(entries.get('after_owner'),'agent:first');
 });

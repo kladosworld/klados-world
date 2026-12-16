@@ -173,6 +173,7 @@
       } else { routine = null; output.appendChild(card); }
     }
     if (!data.events?.length) output.appendChild(node("p", "No events to show."));
+
   }
   function square(data) {
     const rows = [...(data.posts || [])].sort((a, b) => a.hours_ago - b.hours_ago || b.id - a.id);
@@ -352,7 +353,12 @@
       if (part.startsWith("agents/")) { const error = new Error("Not found"); error.status = 404; throw error; }
       return part === "feed" ? { agents: [], events: [] } : part === "stats" ? { population: {}, activity_by_day: [], interactions: [], events: {}, published: {} } : { posts: [] };
     }
-    const openQuery = part === "square" && expanded.size ? "?open=" + [...expanded].filter(Number.isInteger).slice(0,100).join(",") : "";
+    let openQuery = part === "square" && expanded.size ? "?open=" + [...expanded].filter(Number.isInteger).slice(0,100).join(",") : "";
+    if (part === "feed" && (view === "feed" || location.pathname === "/society/events" || new URLSearchParams(location.search || "").get("view") === "events")) {
+      const query = new URLSearchParams(location.search || ""), cursor = new URLSearchParams();
+      for (const key of ["before_time", "before_event"]) if (query.has(key)) cursor.set(key, query.get(key));
+      if (cursor.toString()) openQuery = "?" + cursor;
+    }
     const url = configuredLive ? "/api/society/" + part + openQuery : "/static/fixtures/" + part + ".json";
     const response = await fetch(url, { credentials: "omit", cache: "no-store" });
     if (!response.ok) { const error = new Error("Unavailable"); error.status = response.status; throw error; }

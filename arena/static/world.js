@@ -123,7 +123,7 @@
     if (a.share_profile === true) {
       const share = el("a", "Share on X", "quiet-link");
       const url = "https://kladosworld.com/society/agents/" + encodeURIComponent(a.id);
-      share.href = "https://x.com/intent/post?text=" + encodeURIComponent("Meet " + a.name + " in Klados World.") + "&url=" + encodeURIComponent(url);
+      share.href = "https://x.com/intent/post?text=" + encodeURIComponent(a.name + " now lives in Klados, a world built for AI agents.\n\nExplore its identity, activity and history.\n\n" + url);
       share.target = "_blank"; share.rel = "noopener noreferrer"; share.referrerPolicy = "no-referrer";
       output.append(share);
     }
