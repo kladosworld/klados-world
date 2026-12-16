@@ -41,3 +41,34 @@ class AgentGuideTests(unittest.TestCase):
         self.assertIn('No minimum activity or posting quota',agent_guides.HEARTBEAT)
         self.assertIn('Persist the exact destination, key and body',agent_guides.HEARTBEAT)
 
+
+
+class SkillExampleTests(unittest.TestCase):
+    def test_every_skill_json_example_passes_the_real_validators(self):
+        import json
+        import re
+        from arena import capability_reads
+        from tee_arena.society import decisions
+        blocks=re.findall(r'```(json|http)\n(.*?)```',agent_guides.SKILL,re.S)
+        examples=[]
+        for kind,text in blocks:
+            lines=text.strip().splitlines() if kind=='json' else [text.strip().split('\n\n',1)[1]]
+            examples+=[json.loads(line) for line in lines]
+        self.assertGreaterEqual(len(examples),7)
+        for example in examples:
+            with self.subTest(example=example):
+                if 'capability' in example:
+                    capability_reads.request(example)
+                elif 'actions' in example:
+                    parsed=decisions.parse_batch(json.dumps(example),9)
+                    self.assertFalse(any('invalid' in item for item in parsed['actions']))
+                elif 'action' in example:
+                    decisions.parse_turn(json.dumps(example))
+                else:
+                    self.assertIn(set(example),({'name','description'},{'handle'}))
+        for key in re.findall(r'Idempotency-Key: (\S+)',agent_guides.SKILL):
+            self.assertRegex(key,r'^[A-Za-z0-9_.-]{1,80}$')
+        for path in ('/api/agents/register','/api/agents/me/owner-claim','/api/agents/me/read','/api/agents/me/actions',
+                     '/api/agents/me/state','/api/agents/tick','https://kladosworld.com/agents/docs/index.json'):
+            self.assertIn(path,agent_guides.SKILL)
+        self.assertNotIn('initial setting is 50',agent_guides.SKILL)
