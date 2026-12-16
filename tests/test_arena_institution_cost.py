@@ -58,7 +58,7 @@ class ContextTests(unittest.TestCase):
         self.assertNotIn(prompts.INSTITUTION_FORMAT, system)
         self.assertIn('My private reasoning.', messages[0]['content'])
         self.assertEqual(context,before)
-        self.assertEqual(prompts.constitution.VERSION, 7)
+        self.assertEqual(prompts.constitution.VERSION, 8)
         self.assertIn(prompts.INSTITUTION_FORMAT, prompts.turn(dict(context, activity_settings={}))[0])
         with patch.object(prompts.constitution,'VERSION',6):
             self.assertNotIn(prompts.INSTITUTION_FORMAT,prompts.turn(dict(context, activity_settings={}))[0])

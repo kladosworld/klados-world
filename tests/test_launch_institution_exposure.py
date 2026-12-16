@@ -58,7 +58,7 @@ class InstitutionExposureTests(unittest.TestCase):
         system, _ = turn(context)
         self.assertIn(INSTITUTION_FORMAT, system)
         self.assertNotIn(INSTITUTION_GUIDANCE, system)
-        self.assertIn("or take the institutional actions\ndescribed below", system)
+        self.assertIn("Participation is voluntary.", system)
         busy: Context = {**empty, "organizations": [{"id": 1, "name": "Guild"}]}
         system, _ = turn({**context, "institutions": busy})
         self.assertIn(INSTITUTION_GUIDANCE, system)

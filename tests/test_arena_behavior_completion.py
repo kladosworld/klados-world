@@ -130,7 +130,7 @@ class BehaviorTests(InviteCase):
         self.assertTrue(all('posted_at' in post for post in posts))
         self.assertTrue(all('likes' not in post for post in posts))
         self.assertNotIn('relationships',context)
-        self.assertEqual(constitution.fingerprint(),'acb461c2f03a114f56f92bb7e7544902cd6da2f2c69921b3498417b54395ab89')
+        self.assertEqual(constitution.fingerprint(),'11820eb4bbb2373ae42bb376c21d5dcf36f5160875c4df32b5bdcd1c5fee5cd4')
         reflection=society_life.reflection_context(self.conn,rules.load(),'alder',0,now=self.now)
         self.assertNotIn('your_actions',reflection['the_day'])
         self.assertNotIn('likes_received',reflection['the_day'])
