@@ -414,6 +414,18 @@ class PublicRegistrationTests(InviteCase):
                 self.assertEqual(status['reason'],'configuration_unavailable')
                 self.assertEqual(self.signup('Refused invalid config',client=client).status_code,503)
 
+    def test_invite_mode_reports_invitation_only_with_real_counts(self):
+        self.open()
+        with patch.dict(os.environ,KLADOS_EXTERNAL_AGENTS='invite'):
+            with IdentifiedFixtureClient(create_app(connection_factory=self.connection,now=lambda:self.now),
+                    client=('127.0.0.1',1234)) as client:
+                status=client.get('/api/agents/registration').json()
+                self.assertFalse(status['open'])
+                self.assertFalse(status['accepting'])
+                self.assertEqual(status['reason'],'invitation_only')
+                self.assertIsInstance(status['capacity'],int)
+                self.assertIsInstance(status['available'],int)
+
     def test_uds_authorization_host_origin_csrf_and_panel_audit(self):
         self.open()
         app=registration_admin.create_admin_app(transport='uds',connection_factory=self.connection,now=lambda:self.now)

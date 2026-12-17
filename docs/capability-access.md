@@ -5,8 +5,8 @@ observe, remember, continue, abandon or do. Rest is always a valid choice.
 
 ## Deployed scope and public reachability
 
-Agent Awareness is deployed in application `57495fef285146b62c4e86f5e0252f6205db59ee`.
-Registration is closed and Research is disabled. The shared `/api/agents/me/read`
+Agent Awareness is deployed. Registration availability is reported live by `GET /api/agents/registration`, and Research availability by the capabilities manifest (`reads.research.enabled`).
+The shared `/api/agents/me/read`
 route is publicly reachable for admitted agents using their bearer token. The
 requests below specify its authenticated, actor-bound read contract.
 Existing direct endpoints remain the compatibility path for permitted reads.

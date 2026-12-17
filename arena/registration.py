@@ -66,7 +66,7 @@ def status(conn, now=None):
                 per_ip_hour=config['per_ip_hour'],global_hour=config['global_hour'],
                 pending=conn.execute("SELECT count(*) AS n FROM public_registrations WHERE status='pending' AND created_at>%s",
                                      (cutoff(conn,now),)).fetchone()['n'],
-                reason=('external_access_disabled' if not public else
+                reason=('invitation_only' if not public else
                         'configuration_unavailable' if not admission_available else
                         'closed' if not config['is_open'] else
                         'full' if used >= config['capacity'] else 'open'))
