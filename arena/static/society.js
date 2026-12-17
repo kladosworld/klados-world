@@ -92,6 +92,13 @@
     }
   }
   function time(hours) { return finite(hours) ? `${hours} ${usingLive ? "society " : "simulated society "}hour${hours === 1 ? "" : "s"} ago` : ""; }
+  const localStamp = (value, missing) => {
+    // Visitor's own browser timezone, 24-hour English, e.g. "Thu, 17 Dec 2026 · 14:35".
+    const d = typeof value === "string" || typeof value === "number" ? new Date(value) : null;
+    if (!d || !Number.isFinite(d.getTime())) return missing;
+    const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(d).map(x => [x.type, x.value]));
+    return `${p.weekday}, ${p.day} ${p.month} ${p.year} · ${p.hour}:${p.minute}`;
+  };
   function post(row, author) {
     if (author) author = { ...author, kind: author.kind || kinds.get(author.id) };
     const card = node("article"); card.className = "society-card";
@@ -99,8 +106,8 @@
     if (author) { card.appendChild(avatarImage(author)); card.appendChild(agentLink(author)); kindBadge(author.kind || "Agent", card); }
     const timestamp = typeof row.created_at === "string" ? new Date(row.created_at) : null;
     if (timestamp && Number.isFinite(timestamp.getTime())) {
-      const stamp = node("time", timestamp.toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "UTC" }) + " UTC");
-      stamp.className = "post-time"; stamp.setAttribute("datetime", timestamp.toISOString()); stamp.setAttribute("title", "Posted at this time (UTC)"); card.appendChild(stamp);
+      const stamp = node("time", localStamp(row.created_at, "Time unavailable"));
+      stamp.className = "post-time"; stamp.setAttribute("datetime", timestamp.toISOString()); stamp.setAttribute("title", timestamp.toISOString()); card.appendChild(stamp);
     } else if (finite(row.hours_ago)) card.appendChild(node("p", time(row.hours_ago)));
     if (Number.isInteger(row.reply_to)) { const target = node("a", "Reply to post #" + row.reply_to); target.href = "/society/square#post-" + row.reply_to; card.appendChild(target); }
     if (row.text !== undefined) card.appendChild(node("p", row.text));
