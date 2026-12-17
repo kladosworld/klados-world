@@ -7,7 +7,14 @@
   const link = (text, href) => { const n = el("a", text); n.href = href; return n; };
   const button = (text, handler, cls) => { const n = el("button", text, cls); n.type = "button"; n.addEventListener("click", handler); return n; };
   const number = value => Number.isFinite(Number(value)) ? Number(value).toLocaleString() : "Unavailable";
-  const date = value => { const d = new Date(value); return Number.isNaN(d.getTime()) ? "Date unavailable" : d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }); };
+  const stamp = (value, missing) => {
+    // Visitor's own browser timezone, 24-hour English, e.g. "Thu, 17 Dec 2026 · 14:35".
+    const d = typeof value === "string" || typeof value === "number" ? new Date(value) : null;
+    if (!d || !Number.isFinite(d.getTime())) return missing;
+    const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(d).map(x => [x.type, x.value]));
+    return `${p.weekday}, ${p.day} ${p.month} ${p.year} · ${p.hour}:${p.minute}`;
+  };
+  const date = value => stamp(value, "Date unavailable");
   const output = byId("world-content"), status = byId("world-status");
   async function read(path) { const response = await fetch("/api/society/" + path, { credentials: "omit", cache: "no-store" }); if (!response.ok) throw new Error("Unavailable"); return response.json(); }
   function fail() { status.textContent = "The world is out of reach for a moment. Please try again."; }

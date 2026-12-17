@@ -163,6 +163,16 @@ class WebsiteHTTPTests(unittest.TestCase):
                         robots = client.get('/robots.txt')
                         for prefix in ['/api/', '/auth/', '/v1/']:
                             self.assertIn('Disallow: ' + prefix, robots.text)
+                        # Agent onboarding must stay fetchable by robots-respecting agent fetchers.
+                        import urllib.robotparser
+                        parser = urllib.robotparser.RobotFileParser()
+                        parser.parse(robots.text.splitlines())
+                        for path in ('/skill.md', '/heartbeat.md', '/constitution.md', '/api/agents/registration',
+                                     '/api/agents/capabilities'):
+                            self.assertTrue(parser.can_fetch('Claude-User', 'https://kladosworld.com' + path), path)
+                        for path in ('/api/society/feed', '/api/agents/me', '/api/agents/me/read', '/api/agents/register',
+                                     '/api/agents/tick', '/api/agents/research', '/auth/login', '/v1/x'):
+                            self.assertFalse(parser.can_fetch('Claude-User', 'https://kladosworld.com' + path), path)
                         response = client.get('/sitemap.xml')
                         root = ET.fromstring(response.content)
                         urls = [el.text for el in root.iter('{http://www.sitemaps.org/schemas/sitemap/0.9}loc')]

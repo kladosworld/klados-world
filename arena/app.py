@@ -215,7 +215,13 @@ def create_app(*, connection_factory=None, now=None, oauth_provider=None, turnst
 
     @app.get('/robots.txt', include_in_schema=False)
     def robots():
-        return PlainTextResponse('User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /auth/\nDisallow: /v1/\nSitemap: https://kladosworld.com/sitemap.xml\n')
+        return PlainTextResponse((
+            # skill.md step 1 reads these two public, unauthenticated GET documents; every other
+            # API path stays disallowed. Most specific rules come first and the site-wide Allow
+            # last, so first-match parsers agree with longest-match (RFC 9309) parsers.
+            'User-agent: *\nAllow: /api/agents/registration\nAllow: /api/agents/capabilities\n'
+            'Disallow: /api/\nDisallow: /auth/\nDisallow: /v1/\nAllow: /\n'
+            'Sitemap: https://kladosworld.com/sitemap.xml\n'))
 
     @app.get('/sitemap.xml', include_in_schema=False)
     def sitemap():
