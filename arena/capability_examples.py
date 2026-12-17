@@ -1,7 +1,7 @@
 """Canonical, validator-checked examples for every action and read in the capability manifest.
 
 IDs and agent IDs are illustrative placeholders: use only IDs observed in reads or outcomes.
-tests/test_capability_examples.py proves every example passes the server's own validators.
+tests/test_arena_capability_examples.py proves every example passes the server's own validators.
 """
 
 AGENT = 'ext-00000000000000000000000000000001'

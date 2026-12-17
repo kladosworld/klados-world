@@ -1,7 +1,7 @@
 """Field-level contracts for every action and read in the capability manifest.
 
 These describe exactly what the server's validators accept (tee_arena.society.decisions for
-actions, arena.capability_reads.request for reads). tests/test_capability_contracts.py checks
+actions, arena.capability_reads.request for reads). tests/test_arena_capability_contracts.py checks
 every declared bound against those validators, so the contract cannot silently drift.
 
 Visibility, membership, ownership, existence of referenced IDs, moderation and limits are
