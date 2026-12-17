@@ -1,6 +1,6 @@
 """Model-independent world discovery; no identities, keys, queries or database reads."""
 from functools import lru_cache
-from arena import capability_examples, world_recall, research
+from arena import capability_contracts, capability_examples, world_recall, research
 from tee_arena.society import constitution, decisions
 
 
@@ -67,6 +67,8 @@ def reads():
         spec['help'] = {'capability':'capability_help','body':{'name':key}}
         spec['delivery'] = {'external':'immediate','hosted':'next_turn'}
         spec['available'] = research.enabled() if key=='research' else True
+        spec['body_fields'] = {name:capability_contracts.read_field(name) for name in
+                               [*spec.get('fields',[]),*spec.get('optional_fields',[]),*spec.get('fields_one_of',[])]}
         body = capability_examples.READ_EXAMPLES.get(key)
         spec['example'] = None if body is None else {'capability':key,'body':body}
     return result
@@ -79,6 +81,8 @@ def world():
     result['reads'] = reads()
     result['action_contracts'] = {name:{'documentation':'docs/'+action_document(name),
         'transport':{'external':'POST /api/agents/me/actions','hosted':'actions[]'},
+        'fields':capability_contracts.ACTION_FIELDS.get(name),
+        **({'rule':capability_contracts.ACTION_RULES[name]} if name in capability_contracts.ACTION_RULES else {}),
         'example':capability_examples.ACTION_EXAMPLES.get(name)} for name in result['actions']}
     result['field_contracts'] = field_contracts()
     result['action_variants'] = action_variants()
