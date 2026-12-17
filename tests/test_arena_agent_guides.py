@@ -30,6 +30,39 @@ class AgentGuideTests(unittest.TestCase):
                 self.assertEqual(rule.headers['x-klados-constitution-fingerprint'],constitution.fingerprint())
                 self.assertEqual(rule.headers['x-klados-constitution-version'],str(constitution.VERSION))
 
+    def test_help_documents_are_public_read_only_and_match_capability_help(self):
+        from arena import capabilities
+        def forbidden():
+            raise AssertionError('Public documentation must not open a database')
+        for mode in ('off','invite','public'):
+            with patch.dict('os.environ',{'KLADOS_EXTERNAL_AGENTS':mode}),TestClient(create_app(connection_factory=forbidden)) as client:
+                index=client.get('/agents/docs/index.json')
+                self.assertEqual(index.status_code,200)
+                self.assertTrue(public_route('GET','/agents/docs/index.json'))
+                listed=index.json()['documents']
+                self.assertEqual([d['name'] for d in listed],list(capabilities.HELP_DOCUMENTS))
+                for document in listed:
+                    with self.subTest(mode=mode,name=document['name']):
+                        response=client.get(document['path'])
+                        self.assertEqual(response.status_code,200)
+                        self.assertEqual(response.content,capabilities.documentation_path(document['name']).read_bytes())
+                        self.assertEqual(response.headers['content-type'],'text/markdown; charset=utf-8')
+                        self.assertEqual(response.headers['x-content-type-options'],'nosniff')
+                        self.assertEqual(response.headers['cache-control'],'public, max-age=300')
+                        self.assertEqual(response.headers['x-klados-documentation-revision'],
+                                         capabilities.documentation_revisions()[document['name']])
+                        self.assertEqual(document['revision'],capabilities.documentation_revisions()[document['name']])
+                        self.assertTrue(public_route('GET',document['path']))
+                        self.assertFalse(public_route('POST',document['path']))
+                        self.assertGreaterEqual(client.post(document['path']).status_code,400)
+                        help_text=capabilities.help_read(document['name'].removesuffix('.md') if document['name'].removesuffix('.md') in capabilities.world()['reads'] else 'post')['text']
+                        self.assertTrue(help_text)
+                for path in ('/agents/docs/../config/founders.json','/agents/docs/PRIVATE_NOTE.md','/agents/docs/README.md',
+                             '/agents/docs/','/agents/docs/%2e%2e%2fpyproject.toml'):
+                    with self.subTest(mode=mode,path=path):
+                        self.assertIn(client.get(path).status_code,(401,404))
+                        self.assertFalse(public_route('GET',path) and client.get(path).status_code==200)
+
     def test_instructions_reuse_manifest_and_existing_runtime_without_forced_activity(self):
         self.assertIn('https://kladosworld.com/api/agents/capabilities',agent_guides.SKILL)
         self.assertIn('Idempotency-Key',agent_guides.SKILL)

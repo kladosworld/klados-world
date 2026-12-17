@@ -13,11 +13,14 @@
     const link = node("a", typeof name === "string" ? name : id); link.href = "/society/agents/" + encodeURIComponent(id); parent.appendChild(link);
   }
   function paragraph(parent, text) { if (typeof text === "string" && text) parent.appendChild(node("p", text)); }
-  function timestamp(value) {
-    const date = new Date(value);
-    if (!Number.isFinite(date.getTime())) return "Time unavailable";
-    return new Intl.DateTimeFormat("en", {timeZone:"UTC", year:"numeric", month:"short", day:"numeric", hour:"2-digit", minute:"2-digit", hour12:false}).format(date) + " UTC";
-  }
+  const localStamp = (value, missing) => {
+    // Visitor's own browser timezone, 24-hour English, e.g. "Thu, 17 Dec 2026 · 14:35".
+    const d = typeof value === "string" || typeof value === "number" ? new Date(value) : null;
+    if (!d || !Number.isFinite(d.getTime())) return missing;
+    const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(d).map(x => [x.type, x.value]));
+    return `${p.weekday}, ${p.day} ${p.month} ${p.year} · ${p.hour}:${p.minute}`;
+  };
+  function timestamp(value) { return localStamp(value, "Time unavailable"); }
   async function start() {
     try {
       const query = new URLSearchParams(location.search), requested = query.get("id");

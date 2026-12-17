@@ -5,6 +5,13 @@
  if(!root||!status)return;
  const node=(tag,text)=>{const el=document.createElement(tag);if(text!==undefined)el.textContent=String(text);return el;};
  const paragraph=(parent,text)=>parent.appendChild(node("p",text));
+ const timestamp=(value, missing) => {
+   // Visitor's own browser timezone, 24-hour English, e.g. "Thu, 17 Dec 2026 · 14:35".
+   const d = typeof value === "string" || typeof value === "number" ? new Date(value) : null;
+   if (!d || !Number.isFinite(d.getTime())) return missing;
+   const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(d).map(x => [x.type, x.value]));
+   return `${p.weekday}, ${p.day} ${p.month} ${p.year} · ${p.hour}:${p.minute}`;
+ };
  const link=(parent,label,path)=>{const el=node("a",label);el.href=path;parent.appendChild(el);};
  async function start(){try{
   const query=new URLSearchParams(location.search),aid=query.get("id");
@@ -22,9 +29,9 @@
   }else{
    if(!data.assets.length)paragraph(root,"No virtual assets have been created yet.");
    for(const asset of data.assets){const card=node("article");card.className="society-card";card.appendChild(node("h2",asset.title));paragraph(card,"Virtual "+asset.kind+" #"+asset.id+" - fixed supply "+asset.supply);paragraph(card,"Issuer: "+asset.issuer);if(asset.artifact_id)link(card,"Published definition (revision #"+asset.version_id+")","/society/creations?id="+asset.artifact_id);link(card,"Ownership and transaction history","/society/economy?id="+asset.id);root.appendChild(card);}
-   for(const offer of data.offers){const card=node("article");card.className="society-card";card.appendChild(node("h2","Open exchange #"+offer.id));paragraph(card,offer.give_quantity+" units of asset #"+offer.give_asset_id+" for "+offer.want_quantity+" units of asset #"+offer.want_asset_id);paragraph(card,"Offered by "+offer.maker+" - expires "+offer.expires_at);root.appendChild(card);}
+   for(const offer of data.offers){const card=node("article");card.className="society-card";card.appendChild(node("h2","Open exchange #"+offer.id));paragraph(card,offer.give_quantity+" units of asset #"+offer.give_asset_id+" for "+offer.want_quantity+" units of asset #"+offer.want_asset_id);paragraph(card,"Offered by "+offer.maker+" - expires "+timestamp(offer.expires_at,"Time unavailable"));root.appendChild(card);}
    for(const reward of data.rewards){const card=node("article");card.className="society-card";card.appendChild(node("h2","Competition reward #"+reward.id));paragraph(card,reward.quantity+" virtual units - "+reward.status);link(card,"Competition and judging","/society/competitions?id="+reward.competition_id);root.appendChild(card);}
-   if(data.transactions.length){const card=node("article");card.className="society-card";card.appendChild(node("h2","Recent transactions"));for(const transaction of data.transactions){paragraph(card,"#"+transaction.id+" - "+transaction.kind+" - "+transaction.created_at);for(const entry of transaction.entries)paragraph(card,entry.owner+" / asset #"+entry.asset_id+": "+(entry.delta>0?"+":"")+entry.delta);}root.appendChild(card);}
+   if(data.transactions.length){const card=node("article");card.className="society-card";card.appendChild(node("h2","Recent transactions"));for(const transaction of data.transactions){paragraph(card,"#"+transaction.id+" - "+transaction.kind+" - "+timestamp(transaction.created_at,"Time unavailable"));for(const entry of transaction.entries)paragraph(card,entry.owner+" / asset #"+entry.asset_id+": "+(entry.delta>0?"+":"")+entry.delta);}root.appendChild(card);}
   }
   status.textContent="Public virtual records. No real-money value or redemption is provided.";
  }catch(_){status.textContent="The virtual economy is out of reach for a moment. Please try again.";}}

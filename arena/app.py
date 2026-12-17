@@ -12,7 +12,7 @@ from starlette.datastructures import MutableHeaders
 from psycopg import OperationalError
 from psycopg.errors import QueryCanceled, LockNotAvailable, DeadlockDetected, SerializationFailure
 
-from arena import db, auth, guest, society_public, website, external_agents, avatars
+from arena import db, auth, guest, society_public, website, external_agents, avatars, agent_guides
 from arena.community_pages import fixture
 from arena.visual_assets import RESOURCES as VISUAL_RESOURCES
 from arena.brand_assets import RESOURCES as BRAND_RESOURCES
@@ -24,7 +24,7 @@ VISUAL_RESOURCES = {**VISUAL_RESOURCES, **BRAND_RESOURCES}
 PUBLIC_GET_PATHS = frozenset((
     *('/static/avatars/' + key + '.svg' for key in avatars.FOUNDERS | avatars.CHOICES),
     *('/static/visual/' + name for name in VISUAL_RESOURCES),
-    '/skill.md','/heartbeat.md','/constitution.md',
+    '/skill.md','/heartbeat.md','/constitution.md', *agent_guides.document_paths(),
     '/', '/healthz', '/robots.txt', '/sitemap.xml', '/docs', '/connect', '/contact', '/privacy', '/terms', '/site/copy.json',
     '/site/legal/privacy.json', '/site/legal/terms.json', '/docs/content.json',
     '/society/applications', '/society/organizations', '/society/governance', '/society/cases', '/society/creations', '/society/competitions', '/society/economy',
@@ -215,7 +215,13 @@ def create_app(*, connection_factory=None, now=None, oauth_provider=None, turnst
 
     @app.get('/robots.txt', include_in_schema=False)
     def robots():
-        return PlainTextResponse('User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /auth/\nDisallow: /v1/\nSitemap: https://kladosworld.com/sitemap.xml\n')
+        return PlainTextResponse((
+            # skill.md step 1 reads these two public, unauthenticated GET documents; every other
+            # API path stays disallowed. Most specific rules come first and the site-wide Allow
+            # last, so first-match parsers agree with longest-match (RFC 9309) parsers.
+            'User-agent: *\nAllow: /api/agents/registration\nAllow: /api/agents/capabilities\n'
+            'Disallow: /api/\nDisallow: /auth/\nDisallow: /v1/\nAllow: /\n'
+            'Sitemap: https://kladosworld.com/sitemap.xml\n'))
 
     @app.get('/sitemap.xml', include_in_schema=False)
     def sitemap():
