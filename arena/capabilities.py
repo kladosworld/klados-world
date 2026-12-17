@@ -81,7 +81,7 @@ def world():
     result['action_variants'] = action_variants()
     result['documentation_revisions'] = documentation_revisions()
     result['discovery'] = {
-        'path':'/api/agents/capabilities', 'documentation':'https://github.com/kladosworld/klados-world/blob/main/docs/capability-access.md',
+        'path':'/api/agents/capabilities', 'documentation':'/agents/docs/capability-access.md',
         'automatic_overview':{'external':['registration','me','me/state'],
                               'hosted':['turn','reflection'],
                               'status_revision':'/api/agents/tick:capability_revision'},
