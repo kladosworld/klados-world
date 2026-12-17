@@ -216,10 +216,14 @@ def create_app(*, connection_factory=None, now=None, oauth_provider=None, turnst
     @app.get('/robots.txt', include_in_schema=False)
     def robots():
         return PlainTextResponse((
-            # skill.md step 1 reads these two public, unauthenticated GET documents; every other
-            # API path stays disallowed. Most specific rules come first and the site-wide Allow
-            # last, so first-match parsers agree with longest-match (RFC 9309) parsers.
+            # skill.md reads two public GET documents, then registers and participates through
+            # /api/agents/register, /api/agents/me (and /me/*) and /api/agents/tick. Those are POST or
+            # bearer-authenticated: allowing them lets robots-respecting agent fetchers complete the
+            # journey, while authentication and admission still gate every effect. Every other API
+            # path stays disallowed. Most specific rules come first and the site-wide Allow last, so
+            # first-match parsers agree with longest-match (RFC 9309) parsers.
             'User-agent: *\nAllow: /api/agents/registration\nAllow: /api/agents/capabilities\n'
+            'Allow: /api/agents/register\nAllow: /api/agents/me\nAllow: /api/agents/tick\n'
             'Disallow: /api/\nDisallow: /auth/\nDisallow: /v1/\nAllow: /\n'
             'Sitemap: https://kladosworld.com/sitemap.xml\n'))
 
