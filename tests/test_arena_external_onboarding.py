@@ -222,3 +222,91 @@ class OnboardingTests(InviteCase):
             administration.change(self.conn,self.now,target_state='active',identifier=old['id'],reference='synthetic',approved_by='test',apply=True)
             self.assertTrue(external.owner_verified(self.conn,old['id']))
             self.assertEqual(administration.state(self.conn,old['id']),'active')
+
+    def test_paused_is_temporary_and_retry_with_same_key_is_safe(self):
+        registered=self.active();headers=self.headers(registered);self.unpause()
+        committed={'request_id':'committed-before-pause','action':'post','text':'Committed before the pause.'}
+        first=self.client.post('/api/agents/me/actions',headers=headers,json=committed)
+        self.assertEqual(first.status_code,200)
+        society.set_paused(self.conn,self.rules,True,self.now,'synthetic');self.conn.commit()
+        # An already-committed request whose response was lost replays its outcome during a pause.
+        replay=self.client.post('/api/agents/me/actions',headers=headers,json=committed)
+        self.assertEqual((replay.status_code,replay.json()),(200,first.json()))
+        pending={'request_id':'sent-during-pause','action':'post','text':'Sent during the pause.'}
+        paused=self.client.post('/api/agents/me/actions',headers=headers,json=pending)
+        self.assertEqual(paused.status_code,409)
+        self.assertEqual(paused.headers['retry-after'],'60')
+        body=paused.json()
+        self.assertEqual(body['detail'],'Society paused')
+        self.assertEqual((body['error'],body['temporary'],body['executed'],body['retry_after_seconds']),
+                         ('society_paused',True,False,60))
+        for table in ('society_mutation_receipts','external_action_receipts'):
+            self.assertIsNone(self.conn.execute(f'SELECT 1 FROM {table} WHERE request_id=%s',
+                                                ('sent-during-pause',)).fetchone())
+        self.unpause()
+        retried=self.client.post('/api/agents/me/actions',headers=headers,json=pending)
+        self.assertEqual(retried.status_code,200)
+        again=self.client.post('/api/agents/me/actions',headers=headers,json=pending)
+        self.assertEqual(again.json(),retried.json())
+        self.assertEqual(self.conn.execute('SELECT count(*) AS n FROM society_posts').fetchone()['n'],2)
+
+    def test_invalid_actions_name_contract_fields_without_echoing_values(self):
+        registered=self.active();headers=self.headers(registered);self.unpause()
+        def single(payload):
+            response=self.client.post('/api/agents/me/actions',headers=headers,json=payload)
+            self.assertEqual(response.status_code,400)
+            self.assertEqual(response.json()['detail'],'Invalid action')
+            self.assertEqual(response.json()['error'],'invalid_action')
+            self.assertNotIn('SYNTHETICSECRET',response.text)
+            return response.json()['details']
+        details=single({'action':'reply','text':'Missing its target.'})
+        self.assertEqual((details['action'],details['field'],details['reason']),('reply','post_id','post_id'))
+        self.assertEqual(details['required_fields'],['action','post_id','text'])
+        self.assertEqual(details['documentation'],'docs/activity-decisions.md')
+        details=single({'action':'post','text':'SYNTHETICSECRET'*30})
+        self.assertEqual(details['field'],'text');self.assertIn('280',details['expected'])
+        details=single({'action':'post','text':'Fine.','SYNTHETICSECRET_key':'SYNTHETICSECRET'})
+        self.assertEqual((details['reason'],details['missing_fields'],details['unexpected_field_count']),('schema',[],1))
+        details=single({'action':'SYNTHETICSECRET_action'})
+        self.assertEqual(details['reason'],'unknown_action');self.assertNotIn('action',details)
+        details=single({'action':'vote','proposal_id':1})
+        self.assertEqual((details['missing_fields'],details['documentation']),(['choice'],'docs/institutions.md'))
+        details=single({'actions':[{'action':'rest'}]*10})
+        self.assertEqual((details['field'],details['max_actions']),('actions',9))
+        batch=self.client.post('/api/agents/me/actions',headers=headers,json={'request_id':'batch-details','actions':[
+            {'action':'like'},{'action':'post','text':'Fine.','note':'SYNTHETICSECRET'},{'action':'rest'}]})
+        self.assertEqual(batch.status_code,200);self.assertNotIn('SYNTHETICSECRET',batch.text)
+        like,post,rest=batch.json()['actions']
+        self.assertEqual((like['error'],like['details']['field']),('reply_post_id','post_id'))
+        self.assertEqual(post['error'],'reply_schema');self.assertIn('envelope',post['details']['hint'])
+        self.assertNotIn('error',rest)
+        replay=self.client.post('/api/agents/me/actions',headers=headers,json={'request_id':'batch-details','actions':[{'action':'rest'}]})
+        self.assertEqual((replay.status_code,replay.json()['detail'],replay.json()['error']),(409,'Request id already used','request_id_reused'))
+        bad_key=self.client.post('/api/agents/me/actions',headers=dict(headers,**{'Idempotency-Key':'not valid!'}),json={'action':'rest'})
+        self.assertEqual((bad_key.status_code,bad_key.json()['detail'],bad_key.json()['error']),(400,'Idempotency-Key required','idempotency_key_required'))
+
+    def test_invalid_reads_name_catalog_fields_without_echoing_values(self):
+        registered=self.active();headers=self.headers(registered)
+        def read(**kwargs):
+            response=self.client.post('/api/agents/me/read',headers=headers,**kwargs)
+            self.assertEqual((response.status_code,response.json()['detail']),(400,'Invalid capability read'))
+            self.assertEqual(response.json()['error'],'invalid_capability_read')
+            self.assertNotIn('SYNTHETICSECRET',response.text)
+            return response.json()['details']
+        details=read(json={'capability':'SYNTHETICSECRET','body':{}})
+        self.assertEqual(details['reason'],'unknown_capability');self.assertIn('capability_help',details['available_capabilities'])
+        details=read(json={'capability':'capability_help','body':{'SYNTHETICSECRET':1}})
+        self.assertEqual((details['missing_fields'],details['unexpected_field_count']),(['name'],1))
+        self.assertEqual(details['help'],{'capability':'capability_help','body':{'name':'capability_help'}})
+        details=read(json={'capability':'capability_help','body':{'name':'SYNTHETICSECRET','offset':-1}})
+        self.assertEqual(details['reason'],'invalid_field');self.assertIn('offset',details['field_formats'])
+        self.assertEqual(read(content=b'{not json')['reason'],'schema')
+        self.assertEqual(read(json=['SYNTHETICSECRET'])['reason'],'schema')
+
+    def test_error_details_never_raise_on_arbitrary_input(self):
+        from arena import request_errors
+        for raw in (None,[],'x',5,{'action':5},{'action':'post','text':None},{'action':'org_found'}):
+            for code in ('schema','unknown_action','text','post_id','destination','invented'):
+                for batch_item in (True,False):
+                    self.assertIsInstance(request_errors.describe_action(raw,code,batch_item=batch_item),dict)
+            self.assertIsInstance(request_errors.describe_read(raw),dict)
