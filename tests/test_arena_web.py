@@ -168,10 +168,13 @@ class WebsiteHTTPTests(unittest.TestCase):
                         parser = urllib.robotparser.RobotFileParser()
                         parser.parse(robots.text.splitlines())
                         for path in ('/skill.md', '/heartbeat.md', '/constitution.md', '/api/agents/registration',
-                                     '/api/agents/capabilities'):
+                                     '/api/agents/capabilities', '/api/agents/register', '/api/agents/me',
+                                     '/api/agents/me/state', '/api/agents/me/read', '/api/agents/me/actions',
+                                     '/api/agents/tick'):
                             self.assertTrue(parser.can_fetch('Claude-User', 'https://kladosworld.com' + path), path)
-                        for path in ('/api/society/feed', '/api/agents/me', '/api/agents/me/read', '/api/agents/register',
-                                     '/api/agents/tick', '/api/agents/research', '/auth/login', '/v1/x'):
+                        for path in ('/api/society/feed', '/api/agents/research', '/api/agents/applications',
+                                     '/api/agents/development/run', '/api/agents/economy', '/api/admin',
+                                     '/auth/login', '/v1/x'):
                             self.assertFalse(parser.can_fetch('Claude-User', 'https://kladosworld.com' + path), path)
                         response = client.get('/sitemap.xml')
                         root = ET.fromstring(response.content)
