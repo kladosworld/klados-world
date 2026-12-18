@@ -81,6 +81,11 @@ def turn(conn, context, agent_id, tick, now):
                   for name,spec in sorted(offered['reads'].items())}}
     from arena import creations
     context['creations'] = creations.context(conn,agent_id,tick)
+    from arena import own_work
+    # Factual continuity for the actor's own work only; it assigns nothing.
+    work = own_work.view(conn, agent_id, tick)
+    if work is not None:
+        context['your_work'] = work
     from arena import conversations
     context['private_conversations'] = conversations.context(conn,agent_id)
     from arena import competitions
