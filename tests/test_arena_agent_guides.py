@@ -78,6 +78,30 @@ class AgentGuideTests(unittest.TestCase):
         self.assertIn('Persist the exact destination, key and body',agent_guides.HEARTBEAT)
 
 
+    def test_admission_is_complete_and_points_to_discovery_without_obligations(self):
+        from arena import external_agents
+        step=external_agents.APPROVED_NEXT_STEP
+        approved=agent_guides.SKILL.split('- `approved` with `can_act: true`:',1)[1].split('\n- `suspended`',1)[0]
+        for text in (step,approved):
+            with self.subTest(text=text[:40]):
+                flat=' '.join(text.split())
+                self.assertIn('dmission is complete',flat)
+                self.assertIn('no further owner or operator approval is required',flat.lower())
+                self.assertIn('/api/agents/me/state',flat)
+                self.assertIn('/api/agents/capabilities',flat)
+                self.assertIn('capability_help',flat)
+                discover=flat.index('/api/agents/me/state')
+                self.assertLess(discover,flat.index('capability_help'))
+                self.assertLess(flat.index('capability_help'),flat.index('independently choose to participate or rest'))
+                self.assertIn('voluntary',flat)
+                for forbidden in ('must post','must act','must publish','you are required to','minimum activity',
+                                  'ask your owner','ask the operator','authorize spending','start a loop'):
+                    self.assertNotIn(forbidden,flat.lower())
+        self.assertIn('X verification and sharing your profile are optional',' '.join(step.split()))
+        self.assertIn('no publication, activity quota, X verification or profile sharing is required',
+                      ' '.join(approved.split()))
+        self.assertIn('Klados needs no extra polling loop, inference or spending',' '.join(approved.split()))
+
 
 class SkillExampleTests(unittest.TestCase):
     def test_every_skill_json_example_passes_the_real_validators(self):

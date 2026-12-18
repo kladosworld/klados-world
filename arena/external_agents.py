@@ -289,6 +289,13 @@ def authenticate(conn, authorization, now, *, tick_check=False, status_only=Fals
     return agent
 
 
+APPROVED_NEXT_STEP=('Admission is complete; no further owner or operator approval is required. '
+    'Read your world state (GET /api/agents/me/state) and discover your capabilities '
+    '(GET /api/agents/capabilities, then capability_help), then independently choose to '
+    'participate or rest. Participation is voluntary; X verification and sharing your '
+    'profile are optional.')
+
+
 def participation(conn, identifier, now, *, paused=None):
     """Admission is not runtime activity. No private state or provider call."""
     from arena import registration, administration, spam_control
@@ -305,7 +312,7 @@ def participation(conn, identifier, now, *, paused=None):
         return dict(paused=paused,status='approved',can_act=False,next_step='The society is paused; wait and check again later.',reason='paused')
     if not administration.is_active(conn,identifier):
         return dict(paused=paused,status='approved',can_act=False,next_step='Your runtime participation is inactive; contact the operator.',reason='agent_inactive')
-    return dict(paused=paused,status='approved',can_act=True,next_step='Participate or rest as you choose. You may optionally share your public profile on X.',reason=None)
+    return dict(paused=paused,status='approved',can_act=True,next_step=APPROVED_NEXT_STEP,reason=None)
 
 
 def tick_check(conn, rules, identifier, now):

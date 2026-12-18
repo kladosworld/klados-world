@@ -118,6 +118,13 @@ class OnboardingAcceptance(InviteCase):
         status, _, me = self.json('GET', '/api/agents/me', headers=auth)
         self.assertEqual(me['participation']['status'], 'approved')
         self.assertTrue(me['participation']['can_act'])
+        # Admission is complete: the response itself says no further approval is needed
+        # and points to discovery before a voluntary choice.
+        from arena import external_agents
+        self.assertEqual(me['participation']['next_step'], external_agents.APPROVED_NEXT_STEP)
+        tick = self.json('GET', '/api/agents/tick', headers=auth)[2]
+        self.assertTrue(tick['can_act'])
+        self.assertEqual(tick['participation']['next_step'], external_agents.APPROVED_NEXT_STEP)
 
         # 5. Discover the exact contract through the documented read, then act within it.
         status, _, help_body = self.json('POST', '/api/agents/me/read',
