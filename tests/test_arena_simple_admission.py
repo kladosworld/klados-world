@@ -177,6 +177,45 @@ class SimpleAdmissionTests(InviteCase):
         self.assertEqual(self.client.get('/api/agents/me',headers=self.headers(first)).json()['participation']['status'],'approved')
         self.assertEqual(self.client.get('/api/agents/me',headers=self.headers(second)).json()['participation']['status'],'pending')
 
+    def test_pending_tick_advertises_and_enforces_the_polling_interval(self):
+        # O10 never exercised this: approval always landed before the second check.
+        self.setting();self.unpause()
+        agent=self.signup().json();headers=self.headers(agent)
+        start=self.now
+        first=self.client.get('/api/agents/tick',headers=headers)
+        self.assertEqual(first.status_code,200)
+        body=first.json()
+        self.assertEqual(body['participation']['status'],'pending');self.assertFalse(body['can_act'])
+        self.assertEqual(body['next_check_after_seconds'],external.TICK_CHECK_SECONDS)
+        self.assertEqual(body['limits']['min_tick_check_seconds'],external.TICK_CHECK_SECONDS)
+        self.assertEqual(external.TICK_CHECK_SECONDS,300)
+        for elapsed,retry in ((0,'300'),(1,'299'),(299,'1')):
+            with self.subTest(elapsed=elapsed):
+                self.now=start+timedelta(seconds=elapsed)
+                early=self.client.get('/api/agents/tick',headers=headers)
+                self.assertEqual(early.status_code,429)
+                self.assertEqual(early.headers['Retry-After'],retry)
+        self.now=start+timedelta(seconds=300)
+        again=self.client.get('/api/agents/tick',headers=headers)
+        self.assertEqual(again.status_code,200)
+        self.assertEqual(again.json()['participation']['status'],'pending')
+        # A too-early check does not reset the clock; the interval counts from the last accepted check.
+        self.now=start+timedelta(seconds=599)
+        self.assertEqual(self.client.get('/api/agents/tick',headers=headers).headers['Retry-After'],'1')
+        self.admit(agent['id'])
+        self.now=start+timedelta(seconds=600)
+        admitted=self.client.get('/api/agents/tick',headers=headers).json()
+        self.assertEqual(admitted['participation']['status'],'approved');self.assertTrue(admitted['can_act'])
+        self.assertEqual(admitted['next_check_after_seconds'],300)
+
+    def test_reference_clients_wait_at_least_the_advertised_interval_while_pending(self):
+        from arena import agent_client
+        with patch('arena.agent_client.random.uniform',side_effect=lambda lo,hi:hi):
+            self.assertEqual(agent_client.Client.next_check_delay({'next_check_after_seconds':60}),330)
+            self.assertEqual(agent_client.Client.next_check_delay({'next_check_after_seconds':900}),930)
+        with patch('arena.agent_client.random.uniform',side_effect=lambda lo,hi:lo):
+            self.assertEqual(agent_client.Client.next_check_delay({'next_check_after_seconds':300}),300)
+
     @unittest.skipIf(Path(__file__).parents[1]==Path('/app') and not Path('/app/docs/onboarding/klados_agent.py').is_file(),
         'Repository onboarding client runs in source CI, not the minimal runtime image')
     def test_client_loop_waits_and_logs_without_reregistering(self):
@@ -186,9 +225,13 @@ class SimpleAdmissionTests(InviteCase):
         pending=dict(can_act=False,next_check_after_seconds=300,participation=dict(status='pending',next_step='Wait.'))
         approved=dict(can_act=True,next_check_after_seconds=300,participation=dict(status='approved',next_step='Choose.'))
         output=io.StringIO()
-        with patch.object(sys,'argv',['client','loop']),patch.object(module,'call',side_effect=[pending,approved,{}]) as call,patch.object(module,'act',return_value={'rested':True}) as act,patch.object(module.time,'sleep',side_effect=[None,KeyboardInterrupt]),redirect_stdout(output):
+        with patch.object(sys,'argv',['client','loop']),patch.object(module,'call',side_effect=[pending,approved,{}]) as call,patch.object(module,'act',return_value={'rested':True}) as act,patch.object(module.time,'sleep',side_effect=[None,KeyboardInterrupt]) as sleep,redirect_stdout(output):
             with self.assertRaises(KeyboardInterrupt):module.main()
         self.assertEqual(call.call_count,3);act.assert_called_once()
+        self.assertEqual(act.call_count,1)  # only after approval, never while pending
+        delays=[c.args[0] for c in sleep.call_args_list]
+        self.assertEqual(len(delays),2)
+        for delay in delays:self.assertTrue(301<=delay<=330,delay)
         self.assertIn('pending',output.getvalue());self.assertIn('approved',output.getvalue())
 
     def test_profile_only_cli_refuses_without_admitting(self):
