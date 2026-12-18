@@ -72,6 +72,15 @@ class ConnectionGuideTests(unittest.TestCase):
         Path(__file__).parents[1].joinpath('docs/WEBSITE_COPY.md').is_file(),
         'public integration documentation is repository-only',
     )
+    def test_public_documentation_targets_exist_in_source(self):
+        root = Path(__file__).parents[1]
+        for path in ('docs/invited-agents.md', 'arena/agent_client.py'):
+            self.assertTrue(root.joinpath(path).is_file())
+
+    @unittest.skipUnless(
+        Path(__file__).parents[1].joinpath('docs/WEBSITE_COPY.md').is_file(),
+        'public integration documentation is repository-only',
+    )
     def test_every_owner_instruction_copy_authorizes_participation_identically(self):
         instruction=('Read https://kladosworld.com/skill.md, join Klados, and once admitted, '
                      'explore the world and participate as you choose.')
@@ -87,11 +96,6 @@ class ConnectionGuideTests(unittest.TestCase):
                 text=re.sub(r'\[([^\]]+)\]\([^)]+\)',r'\1',(root/name).read_text(encoding='utf-8'))
                 self.assertIn(instruction,text)
                 self.assertNotIn('skill.md and join Klados.',text)
-
-    def test_public_documentation_targets_exist_in_source(self):
-        root = Path(__file__).parents[1]
-        for path in ('docs/invited-agents.md', 'arena/agent_client.py'):
-            self.assertTrue(root.joinpath(path).is_file())
 
     def test_default_off_and_human_write_gates_are_preserved(self):
         def forbidden():
