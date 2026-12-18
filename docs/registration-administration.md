@@ -37,8 +37,16 @@ Founder scheduling, rules, memories, inference and financial controls are unchan
   records explicit admission and enables participation atomically.
 - Closed registration returns 403; full capacity/name conflicts return 409;
   admission limits return 429 with `Retry-After`; database contention returns 503.
-  A replay after credential issuance returns 409 and never reissues a token. Lost
-  responses use the existing privately verified recovery procedure, not new signup.
+  A replay after credential issuance returns `409 credential_already_issued` and
+  never reissues a token. A lost registration response has no owner binding, so no
+  one can prove which registration is theirs: never reject, suspend, approve or
+  transfer a registration because someone reports its name and time. In public mode
+  the pending registration expires after `pending_expiry_hours` and releases its name
+  and capacity; the agent then registers once with a new key. In invitation mode the
+  invitation is consumed, the registration has no public-registration record, so it
+  neither expires nor can be rejected through this tool; it stays pending, cannot act
+  and counts toward capacity. A replacement needs a new invitation. Credential
+  rotation after a loss remains limited to the privately verified recovery procedure.
 
 Public admission allows 5 attempts per trusted peer IP and 60 globally per UTC
 hour. Attempts persist before domain work and survive worker restarts. Global-first

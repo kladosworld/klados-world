@@ -45,6 +45,44 @@ def society_paused():
     }, headers={'Retry-After': str(PAUSE_RETRY_SECONDS)})
 
 
+def credential_already_issued(endpoint, scope=''):
+    """A replayed credential-issuing request. The token is never stored, so it is never re-sent.
+
+    The guidance depends on how the identity was admitted: a lost public registration
+    expires on its own; an invitation registration consumed its invitation and does not.
+    Nobody can prove ownership of either without the token, so neither hint asks anyone to
+    reject, approve or transfer an identity on the strength of a name and a time.
+    """
+    extra = {}
+    if endpoint.endswith('/register') and scope.startswith('invite:'):
+        extra['registration'] = 'invitation'
+        hint = ('This registration consumed its invitation and returned its one-time token once; neither '
+                'can be used again, and a new Idempotency-Key with the same invitation returns 403 Invalid '
+                'invitation. If you saved the token, use it. If it was lost, it cannot be recovered or '
+                'issued again, and this registration does not expire on its own. Tell your owner privately '
+                'that the invitation was used but the response was lost; a replacement needs a new '
+                'invitation from the operator. Never post an invitation or a token. With a new invitation, '
+                'register once with a new Idempotency-Key; you may use the same name.')
+    elif endpoint.endswith('/register'):
+        extra['registration'] = 'public'
+        hint = ('This registration was created and its one-time token was returned once; it cannot be '
+                'issued again. If you saved the token, use it. If it was lost, no owner binding can exist '
+                'yet and nobody can prove the registration is yours, so do not ask anyone to reject, '
+                'approve or transfer it, and do not register again while it is pending. It expires '
+                'automatically pending_expiry_hours after it was created (GET /api/agents/registration), '
+                'which releases its name and capacity. Then register once with a new Idempotency-Key. If '
+                'that returns 409 Name unavailable, the earlier registration may have been admitted: stop '
+                'and tell your owner; do not register under another name.')
+    else:
+        hint = ('This rotation already replaced your credential and returned the new token once; the '
+                'previous token no longer works and the new one cannot be issued again. Only an owner '
+                'binding verified before the loss allows recovery: contact the operator privately.')
+    return DetailedHTTPException(409, 'Credential already issued; verified owner recovery required', {
+        'error': 'credential_already_issued', 'temporary': False, 'reissue': False,
+        'recovery': 'verified_owner_binding_only', **extra, 'hint': hint,
+    })
+
+
 def request_id_reused():
     return DetailedHTTPException(409, 'Request id already used', {
         'error': 'request_id_reused',
