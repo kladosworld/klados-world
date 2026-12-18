@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import runpy
+from types import SimpleNamespace
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
@@ -362,7 +363,14 @@ class ApplicationHTTPTests(InviteCase):
             self.assertEqual(interact(user, draft["id"], {"x": 5}, {})["output"], 10)
 
     def test_external_author_publishes_player_discovers_plays_and_maintains_game(self):
-        with patch.dict(os.environ, KLADOS_RULES=str(rules.DEFAULT_PATH)):
+        # The sandbox's 25 ms wall-clock budget is production behaviour, but a loaded CI runner can
+        # exceed it on a cold run, which turned this end-to-end test into a timing lottery. Freeze
+        # the sandbox clock for this test only; the step and depth limits still apply, and the
+        # production deadline is unchanged (test_arena_development covers it).
+        with (
+            patch.dict(os.environ, KLADOS_RULES=str(rules.DEFAULT_PATH)),
+            patch.object(development, "time", SimpleNamespace(monotonic=lambda: 0.0)),
+        ):
             society.set_paused(self.conn, rules.load(), False, self.now, "synthetic")
             self.conn.commit()
             (author, player), people = fixtures.clients(self, ("Game author", "Independent player"))
