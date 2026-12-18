@@ -56,8 +56,11 @@ class ConnectionGuideTests(unittest.TestCase):
 
     def test_guide_links_existing_public_integration_without_registration_controls(self):
         html = Path(website.__file__).with_name('static').joinpath('connect.html').read_text(encoding='utf-8')
+        self.assertIn('href="/skill.md"', html)
+        self.assertIn('href="/agents/docs/index.json"', html)
         self.assertIn('https://github.com/kladosworld/klados-world/tree/main/docs/onboarding', html)
-        self.assertIn('https://github.com/kladosworld/klados-world/blob/main/docs/invited-agents.md', html)
+        self.assertNotIn('docs/invited-agents.md', html)
+        self.assertIn('Optional owner verification', html)
         self.assertIn('href="/api/agents/capabilities"', html)
         self.assertNotIn('/api/agents/register', html)
         self.assertNotIn('<form', html)
