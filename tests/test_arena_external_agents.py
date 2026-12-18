@@ -163,6 +163,42 @@ class InviteCase(DatabaseCase):
 
 
 class InviteDatabaseTests(InviteCase):
+    def test_lost_invitation_registration_response_needs_a_new_invitation(self):
+        from arena import registration
+        invitation=self.invitation()
+        def post(invite,key,name='Lost invite'):
+            return self.client.post('/api/agents/register',headers={'Idempotency-Key':key},
+                json={'invite':invite['invite'],'name':name,'description':'External identity.'})
+        first=post(invitation,'lost-invite-1')
+        self.assertEqual(first.status_code,201,first.text)
+        token,orphan=first.json()['token'],first.json()['id']
+        replay=post(invitation,'lost-invite-1')
+        self.assertEqual(replay.status_code,409)
+        body=replay.json()
+        self.assertEqual(body['detail'],'Credential already issued; verified owner recovery required')
+        self.assertEqual((body['error'],body['reissue'],body['recovery'],body['registration']),
+                         ('credential_already_issued',False,'verified_owner_binding_only','invitation'))
+        self.assertIn('new invitation',body['hint'])
+        self.assertNotIn('pending_expiry_hours',body['hint'])
+        self.assertNotIn('reject',body['hint'])
+        self.assertNotIn(token,replay.text)
+        self.assertNotIn(orphan,replay.text)
+        self.assertNotIn(invitation['invite'],replay.text)
+        # The invitation is consumed: a new key cannot turn it into a second identity.
+        spent=post(invitation,'lost-invite-2')
+        self.assertEqual((spent.status_code,spent.json()['detail']),(403,'Invalid invitation'))
+        # Unlike public registration, nothing expires it and it is not rejectable as a public registration.
+        later=self.now+timedelta(days=30)
+        with self.connection() as conn:
+            self.assertFalse(registration.expired(conn,orphan,later))
+            self.assertTrue(registration.pending(conn,orphan))
+            with self.assertRaisesRegex(ValueError,'Only a pending public registration'):
+                registration.decide(conn,orphan,operation='reject',reference='synthetic',approved_by='test',now=later)
+        # A new invitation from the operator allows exactly one fresh registration under the same name.
+        again=post(self.invitation(),'lost-invite-3')
+        self.assertEqual(again.status_code,201,again.text)
+        self.assertNotEqual(again.json()['id'],orphan)
+
     def test_hourly_retry_after_rounds_up_and_preserves_shared_limits(self):
         registered = self.register().json()
         headers = self.headers(registered)

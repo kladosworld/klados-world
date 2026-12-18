@@ -111,6 +111,52 @@ class PublicRegistrationTests(InviteCase):
             self.assertEqual(registration.expire_pending(conn,self.now),1)
         self.assertEqual(registration.occupied(self.conn,self.now),5)
 
+    def test_lost_public_registration_response_expires_and_is_never_reissued(self):
+        self.open()
+        first=self.signup('Lost response',key='lost-response-1')
+        self.assertEqual(first.status_code,201,first.text)
+        token,orphan=first.json()['token'],first.json()['id']
+        replay=self.signup('Lost response',key='lost-response-1')
+        self.assertEqual(replay.status_code,409)
+        body=replay.json()
+        self.assertEqual(body['detail'],'Credential already issued; verified owner recovery required')
+        self.assertEqual((body['error'],body['temporary'],body['reissue'],body['recovery'],body['registration']),
+                         ('credential_already_issued',False,False,'verified_owner_binding_only','public'))
+        self.assertIn('pending_expiry_hours',body['hint'])
+        self.assertIn('do not ask anyone to reject',body['hint'])
+        self.assertNotIn('/contact',body['hint'])
+        self.assertNotIn('invitation',body['hint'])
+        self.assertNotIn(token,replay.text)
+        self.assertNotIn(orphan,replay.text)
+        # While pending, the name stays reserved; a second identity cannot be created under it.
+        waiting=self.signup('Lost response',key='lost-response-2')
+        self.assertEqual((waiting.status_code,waiting.json()['detail']),(409,'Name awaiting review'))
+        # Expiry, not an operator decision on an unauthenticated claim, releases name and capacity.
+        self.now+=timedelta(hours=72)
+        again=self.signup('Lost response',key='lost-response-3')
+        self.assertEqual(again.status_code,201,again.text)
+        self.assertNotEqual(again.json()['id'],orphan)
+        self.assertEqual(self.client.get('/api/agents/me',headers={'Authorization':'Bearer '+token}).status_code,401)
+        with self.connection() as conn:
+            row=conn.execute('SELECT status,reference FROM public_registrations WHERE agent_id=%s',(orphan,)).fetchone()
+        self.assertEqual((row['status'],row['reference']),('rejected','expired'))
+
+    def test_lost_public_registration_admitted_before_expiry_keeps_its_name(self):
+        self.open()
+        first=self.signup('Admitted orphan',key='admitted-1')
+        self.assertEqual(first.status_code,201,first.text)
+        self.approve(first.json()['id'])
+        self.now+=timedelta(hours=72)
+        retry=self.signup('Admitted orphan',key='admitted-2')
+        self.assertEqual((retry.status_code,retry.json()['detail']),(409,'Name unavailable'))
+        self.assertIn('409 Name unavailable',self.signup('Admitted orphan',key='admitted-1').json()['hint'])
+
+    def test_credential_rotation_replay_hint_is_not_registration_guidance(self):
+        from arena import request_errors
+        rotation=request_errors.credential_already_issued('/api/agents/me/credentials/rotate','ext-'+'0'*32)
+        self.assertNotIn('registration',rotation.extra)
+        self.assertIn('verified before the loss',rotation.extra['hint'])
+
     def test_registration_rate_limits_are_runtime_and_keep_existing_counters(self):
         self.open();self.configure_limits(per_ip_hour=1,global_hour=2)
         self.assertEqual(self.signup('First').status_code,201)

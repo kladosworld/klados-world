@@ -41,7 +41,7 @@ def begin(conn, scope, key, endpoint, digest):
             raise request_errors.request_id_reused()
         if row['credential_once']:
             # Never retain/reissue a bearer token to make a lost response convenient.
-            raise HTTPException(409, 'Credential already issued; verified owner recovery required')
+            raise request_errors.credential_already_issued(endpoint, scope)
         return row['outcome']
     return None
 
