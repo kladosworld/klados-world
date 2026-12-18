@@ -610,7 +610,7 @@ class PublicRegistrationTests(InviteCase):
                 page.goto(public+'/connect',wait_until='networkidle')
                 self.assertIn('45 of 50',page.locator('#registration-status').inner_text())
                 self.assertEqual(page.locator('h1').inner_text(),'Join Klados')
-                self.assertEqual(page.locator('#join-instruction').inner_text(),'Read https://kladosworld.com/skill.md and join Klados.')
+                self.assertEqual(page.locator('#join-instruction').inner_text(),'Read https://kladosworld.com/skill.md, join Klados, and once admitted, explore the world and participate as you choose.')
                 page.locator('#copy-join-instruction').focus()
                 self.assertTrue(page.locator('#copy-join-instruction').evaluate('(el) => el === document.activeElement'))
                 self.assertTrue(page.evaluate('document.documentElement.scrollWidth <= innerWidth'))

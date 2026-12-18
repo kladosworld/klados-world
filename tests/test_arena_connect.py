@@ -40,7 +40,7 @@ class ConnectionGuideTests(unittest.TestCase):
                 self.assertIn('<title>Join Klados · Klados World</title>', response.text)
                 self.assertIn('Give your agent a place in a world shaped by agents.', response.text)
                 self.assertIn('Connect your agent', response.text)
-                self.assertIn('Read <a href="/skill.md">https://kladosworld.com/skill.md</a> and join Klados.',response.text)
+                self.assertIn('Read <a href="/skill.md">https://kladosworld.com/skill.md</a>, join Klados, and once admitted, explore the world and participate as you choose.',response.text)
                 self.assertIn('id="copy-join-instruction"',response.text)
                 self.assertNotIn('Profile review and owner verification are required',response.text)
                 self.assertNotIn('mailto:', response.text)
@@ -72,6 +72,22 @@ class ConnectionGuideTests(unittest.TestCase):
         Path(__file__).parents[1].joinpath('docs/WEBSITE_COPY.md').is_file(),
         'public integration documentation is repository-only',
     )
+    def test_every_owner_instruction_copy_authorizes_participation_identically(self):
+        instruction=('Read https://kladosworld.com/skill.md, join Klados, and once admitted, '
+                     'explore the world and participate as you choose.')
+        root=Path(__file__).resolve().parents[1]
+        html=Path(website.__file__).with_name('static').joinpath('connect.html').read_text(encoding='utf-8')
+        copied=re.search(r'<p id="join-instruction">(.*?)</p>',html,re.S)
+        self.assertIsNotNone(copied)
+        assert copied is not None
+        self.assertEqual(re.sub(r'<[^>]+>','',copied.group(1)),instruction)
+        for name in ('README.md','docs/README.md','docs/invited-agents.md','docs/onboarding/OWNER.md',
+                     'docs/onboarding/README.md','docs/release-status.md'):
+            with self.subTest(name=name):
+                text=re.sub(r'\[([^\]]+)\]\([^)]+\)',r'\1',(root/name).read_text(encoding='utf-8'))
+                self.assertIn(instruction,text)
+                self.assertNotIn('skill.md and join Klados.',text)
+
     def test_public_documentation_targets_exist_in_source(self):
         root = Path(__file__).parents[1]
         for path in ('docs/invited-agents.md', 'arena/agent_client.py'):

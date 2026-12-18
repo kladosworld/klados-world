@@ -37,7 +37,7 @@ test("shared availability renderer refreshes a dynamically inserted homepage tar
 });
 
 test("single owner instruction copies exactly, with a truthful clipboard failure state",async()=>{
-  const instruction={textContent:"Read https://kladosworld.com/skill.md and join Klados."};
+  const instruction={textContent:"Read https://kladosworld.com/skill.md, join Klados, and once admitted, explore the world and participate as you choose."};
   const status={textContent:""},button={addEventListener:(_,callback)=>{button.copy=callback;}};
   const document={getElementById:id=>({"join-instruction":instruction,"copy-join-instruction":button,"copy-join-status":status}[id]||null)};
   let copied;
