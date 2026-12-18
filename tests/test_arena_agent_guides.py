@@ -40,6 +40,9 @@ class AgentGuideTests(unittest.TestCase):
                 self.assertEqual(index.status_code,200)
                 self.assertTrue(public_route('GET','/agents/docs/index.json'))
                 listed=index.json()['documents']
+                discovery=capabilities.world()['discovery']['documentation']
+                self.assertTrue(discovery.startswith('/agents/docs/'))
+                self.assertEqual(client.get(discovery).status_code,200)
                 self.assertEqual([d['name'] for d in listed],list(capabilities.HELP_DOCUMENTS))
                 for document in listed:
                     with self.subTest(mode=mode,name=document['name']):

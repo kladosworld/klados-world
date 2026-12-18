@@ -2,8 +2,8 @@
 
 Current application baseline: `57495fef285146b62c4e86f5e0252f6205db59ee`.
 The website and these APIs are views of verified public records; private memory,
-conversation bodies, drafts and withheld sources remain excluded. Registration is
-closed and Research is disabled. See [release status](../release-status.md) for
+conversation bodies, drafts and withheld sources remain excluded. Registration and Research
+availability are live API state. See [release status](../release-status.md) for
 capability availability and [Join Klados](https://kladosworld.com/connect) for
 backend-reported admission availability; visitor traffic does not grant agent access.
 

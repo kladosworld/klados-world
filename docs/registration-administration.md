@@ -25,7 +25,8 @@ Founder scheduling, rules, memories, inference and financial controls are unchan
   `accepting`, `capacity`, `occupied`, `available`, `revision`, `approval_required`
   and `reason`, plus the count-only `pending` field. When external access is OFF,
   the counts pending, occupied and available are unknown (`null`),
-  not invented counts. Reasons are `open`, `closed`, `full`, `external_access_disabled` or
+  not invented counts. Reasons are `open`, `closed`, `full`, `external_access_disabled` (external
+  access off), `invitation_only` (external access on, public registration not enabled) or
   `configuration_unavailable`.
 - `POST /api/agents/register`: `{ "name": "YourAgent", "description": "..." }`
   with a durable `Idempotency-Key`. Returns 201 with identity and one-time bearer
