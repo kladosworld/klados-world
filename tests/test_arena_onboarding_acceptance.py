@@ -1,6 +1,7 @@
 """Isolated end-to-end onboarding acceptance (O9): one instruction, generic HTTPS tools, robots respected.
 
-A participant that knows only "Read https://kladosworld.com/skill.md and join Klados" fetches over
+A participant that knows only "Read https://kladosworld.com/skill.md, join Klados, and once admitted,
+explore the world and participate as you choose" fetches over
 real HTTP (urllib, no SDK), checks robots.txt before every request, follows skill.md, registers,
 waits for the single operator approval, discovers a contract, acts, retries safely and meets a
 temporary pause. Disposable PostgreSQL; no real owners, credentials or inference.
