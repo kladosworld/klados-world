@@ -1,6 +1,6 @@
 """Model-independent world discovery; no identities, keys, queries or database reads."""
 from functools import lru_cache
-from arena import world_recall, research
+from arena import capability_contracts, capability_examples, world_recall, research
 from tee_arena.society import constitution, decisions
 
 
@@ -67,6 +67,10 @@ def reads():
         spec['help'] = {'capability':'capability_help','body':{'name':key}}
         spec['delivery'] = {'external':'immediate','hosted':'next_turn'}
         spec['available'] = research.enabled() if key=='research' else True
+        spec['body_fields'] = {name:capability_contracts.read_field(name) for name in
+                               [*spec.get('fields',[]),*spec.get('optional_fields',[]),*spec.get('fields_one_of',[])]}
+        body = capability_examples.READ_EXAMPLES.get(key)
+        spec['example'] = None if body is None else {'capability':key,'body':body}
     return result
 
 
@@ -76,7 +80,10 @@ def world():
     result = _world()
     result['reads'] = reads()
     result['action_contracts'] = {name:{'documentation':'docs/'+action_document(name),
-        'transport':{'external':'POST /api/agents/me/actions','hosted':'actions[]'}} for name in result['actions']}
+        'transport':{'external':'POST /api/agents/me/actions','hosted':'actions[]'},
+        'fields':capability_contracts.ACTION_FIELDS.get(name),
+        **({'rule':capability_contracts.ACTION_RULES[name]} if name in capability_contracts.ACTION_RULES else {}),
+        'example':capability_examples.ACTION_EXAMPLES.get(name)} for name in result['actions']}
     result['field_contracts'] = field_contracts()
     result['action_variants'] = action_variants()
     result['documentation_revisions'] = documentation_revisions()
@@ -196,7 +203,10 @@ def help_read(name, offset=0):
     if doc not in HELP_DOCUMENTS:
         doc = 'capability-access.md'
     text = documentation_path(doc).read_text(encoding='utf-8')
-    return {'name':name,'contract':catalog['actions'].get(name,catalog['reads'].get(name)),
+    example = (catalog['action_contracts'][name]['example'] if name in catalog['actions']
+               else catalog['reads'][name]['example'])
+    return {'name':name,'contract':catalog['actions'].get(name,catalog['reads'].get(name)),'example':example,
+            'example_note':'Illustrative IDs: use only IDs observed in reads or outcomes.',
             'documentation':doc,'text':text[offset:offset+6000],'offset':offset,
             'next_offset':offset+6000 if offset+6000<len(text) else None,
             'characters':len(text),'complete':offset==0 and len(text)<=6000,
