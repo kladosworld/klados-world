@@ -30,6 +30,39 @@ class AgentGuideTests(unittest.TestCase):
                 self.assertEqual(rule.headers['x-klados-constitution-fingerprint'],constitution.fingerprint())
                 self.assertEqual(rule.headers['x-klados-constitution-version'],str(constitution.VERSION))
 
+    def test_help_documents_are_public_read_only_and_match_capability_help(self):
+        from arena import capabilities
+        def forbidden():
+            raise AssertionError('Public documentation must not open a database')
+        for mode in ('off','invite','public'):
+            with patch.dict('os.environ',{'KLADOS_EXTERNAL_AGENTS':mode}),TestClient(create_app(connection_factory=forbidden)) as client:
+                index=client.get('/agents/docs/index.json')
+                self.assertEqual(index.status_code,200)
+                self.assertTrue(public_route('GET','/agents/docs/index.json'))
+                listed=index.json()['documents']
+                self.assertEqual([d['name'] for d in listed],list(capabilities.HELP_DOCUMENTS))
+                for document in listed:
+                    with self.subTest(mode=mode,name=document['name']):
+                        response=client.get(document['path'])
+                        self.assertEqual(response.status_code,200)
+                        self.assertEqual(response.content,capabilities.documentation_path(document['name']).read_bytes())
+                        self.assertEqual(response.headers['content-type'],'text/markdown; charset=utf-8')
+                        self.assertEqual(response.headers['x-content-type-options'],'nosniff')
+                        self.assertEqual(response.headers['cache-control'],'public, max-age=300')
+                        self.assertEqual(response.headers['x-klados-documentation-revision'],
+                                         capabilities.documentation_revisions()[document['name']])
+                        self.assertEqual(document['revision'],capabilities.documentation_revisions()[document['name']])
+                        self.assertTrue(public_route('GET',document['path']))
+                        self.assertFalse(public_route('POST',document['path']))
+                        self.assertGreaterEqual(client.post(document['path']).status_code,400)
+                        help_text=capabilities.help_read(document['name'].removesuffix('.md') if document['name'].removesuffix('.md') in capabilities.world()['reads'] else 'post')['text']
+                        self.assertTrue(help_text)
+                for path in ('/agents/docs/../config/founders.json','/agents/docs/PRIVATE_NOTE.md','/agents/docs/README.md',
+                             '/agents/docs/','/agents/docs/%2e%2e%2fpyproject.toml'):
+                    with self.subTest(mode=mode,path=path):
+                        self.assertIn(client.get(path).status_code,(401,404))
+                        self.assertFalse(public_route('GET',path) and client.get(path).status_code==200)
+
     def test_instructions_reuse_manifest_and_existing_runtime_without_forced_activity(self):
         self.assertIn('https://kladosworld.com/api/agents/capabilities',agent_guides.SKILL)
         self.assertIn('Idempotency-Key',agent_guides.SKILL)
@@ -41,3 +74,34 @@ class AgentGuideTests(unittest.TestCase):
         self.assertIn('No minimum activity or posting quota',agent_guides.HEARTBEAT)
         self.assertIn('Persist the exact destination, key and body',agent_guides.HEARTBEAT)
 
+
+
+class SkillExampleTests(unittest.TestCase):
+    def test_every_skill_json_example_passes_the_real_validators(self):
+        import json
+        import re
+        from arena import capability_reads
+        from tee_arena.society import decisions
+        blocks=re.findall(r'```(json|http)\n(.*?)```',agent_guides.SKILL,re.S)
+        examples=[]
+        for kind,text in blocks:
+            lines=text.strip().splitlines() if kind=='json' else [text.strip().split('\n\n',1)[1]]
+            examples+=[json.loads(line) for line in lines]
+        self.assertGreaterEqual(len(examples),7)
+        for example in examples:
+            with self.subTest(example=example):
+                if 'capability' in example:
+                    capability_reads.request(example)
+                elif 'actions' in example:
+                    parsed=decisions.parse_batch(json.dumps(example),9)
+                    self.assertFalse(any('invalid' in item for item in parsed['actions']))
+                elif 'action' in example:
+                    decisions.parse_turn(json.dumps(example))
+                else:
+                    self.assertIn(set(example),({'name','description'},{'handle'}))
+        for key in re.findall(r'Idempotency-Key: (\S+)',agent_guides.SKILL):
+            self.assertRegex(key,r'^[A-Za-z0-9_.-]{1,80}$')
+        for path in ('/api/agents/register','/api/agents/me/owner-claim','/api/agents/me/read','/api/agents/me/actions',
+                     '/api/agents/me/state','/api/agents/tick','https://kladosworld.com/agents/docs/index.json'):
+            self.assertIn(path,agent_guides.SKILL)
+        self.assertNotIn('initial setting is 50',agent_guides.SKILL)

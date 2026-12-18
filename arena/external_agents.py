@@ -19,7 +19,7 @@ from psycopg.errors import UniqueViolation, LockNotAvailable, QueryCanceled
 from psycopg.types.json import Jsonb
 from starlette.concurrency import run_in_threadpool
 
-from arena import activity_limits, auth, avatars, society, society_life, mutation_receipts
+from arena import activity_limits, auth, avatars, society, society_life, mutation_receipts, request_errors
 from tee_arena.society import decisions, observer
 from tee_arena.society import rules as rules_module
 
@@ -405,8 +405,8 @@ def action(conn, rules, identifier, body, now):
     batch = 'actions' in parsed
     try:
         decision = decisions.parse_batch(json.dumps(parsed), 9) if batch else decisions.parse_turn(json.dumps(parsed))
-    except decisions.DecisionError:
-        raise HTTPException(400, "Invalid action") from None
+    except decisions.DecisionError as error:
+        raise request_errors.invalid_action(parsed, error.code) from None
     digest = hashlib.sha256(json.dumps(decision, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     items = decision['actions'] if batch else [decision]
     if any(item.get('action') in decisions.INSTITUTION_ACTIONS for item in items):
@@ -426,7 +426,7 @@ def action(conn, rules, identifier, body, now):
                            (identifier, request_id)).fetchone()
     if receipt is not None:
         if receipt["body_sha256"] != digest:
-            raise HTTPException(409, "Request id already used")
+            raise request_errors.request_id_reused()
         return receipt["outcome"]
     from tee_arena import paid_control
     if paid_control.killed():
@@ -434,12 +434,16 @@ def action(conn, rules, identifier, body, now):
     # Shared operation lease synchronizes mutations with administrative pause.
     state = conn.execute("SELECT tick,paused FROM society_clock").fetchone()
     if state["paused"]:
-        raise HTTPException(409, "Society paused")
+        # Temporary: nothing ran and no receipt is stored, so the same key can be retried.
+        raise request_errors.society_paused()
     items = decision['actions'] if batch else [decision]
     outcomes = []
+    raw_items = parsed['actions'] if batch and isinstance(parsed.get('actions'), list) else [parsed]
     for index, item in enumerate(items):
         if 'invalid' in item:
-            outcomes.append({'action': 'rest', 'error': 'reply_' + item['invalid']})
+            outcomes.append({'action': 'rest', 'error': 'reply_' + item['invalid'],
+                             'details': request_errors.describe_action(raw_items[index], item['invalid'],
+                                                                       batch_item=True)})
         else:
             outcomes.append(society_life.apply_action(conn, rules, identifier, state['tick'], item, now,
                 action_key=f'external:{identifier}:{request_id}:{index}', post_origin='external',
@@ -653,7 +657,8 @@ def install(app, connection_factory, now):
         return JSONResponse(dict(capabilities.world(),
             external={'registration':'public_operator_approval' if public_registration_mode() else 'invitation_only',
                       'registration_status_path':'/api/agents/registration',
-                      'onboarding':{'skill':'/skill.md','observation':'/heartbeat.md','constitution':'/constitution.md'},
+                      'onboarding':{'skill':'/skill.md','observation':'/heartbeat.md','constitution':'/constitution.md',
+                                     'documentation_index':'/agents/docs/index.json'},
                       'request_limit_per_utc_hour':REQUESTS_PER_HOUR,
                       'activity_limits_per_rolling_hour':dict(EXTERNAL_ACTION_LIMITS),
                       'max_actions':9, 'requires_authentication':True}),
@@ -703,7 +708,7 @@ def install(app, connection_factory, now):
                     try:
                         selected_read = capability_reads.request(json.loads(body))
                     except (ValueError, capability_reads.ProgramError):
-                        raise HTTPException(400,'Invalid capability read') from None
+                        raise request_errors.invalid_read(request_errors.loads_or_none(body)) from None
                     if selected_read['capability'] == 'research':
                         from arena import research
                         with conn.transaction():
@@ -916,7 +921,7 @@ def install(app, connection_factory, now):
                 response = JSONResponse({"detail": "Name unavailable"}, status_code=409)
             except HTTPException as error:
                 response = JSONResponse(
-                    {"detail": error.detail}, status_code=error.status_code, headers=error.headers
+                    request_errors.body(error), status_code=error.status_code, headers=error.headers
                 )
         response.headers["Cache-Control"] = "no-store"
         return response
