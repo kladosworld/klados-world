@@ -233,7 +233,8 @@ class Worker:
                        'status':recalled['status']} if recalled is not None else None)
             founder_batch.save(self.conn, agent_id, tick, decision, settings, result.charged_microusd, origin,
                                recall=counts, capability_state=capability_state,
-                               read_delivered=capability_retention.marker(requested))
+                               read_delivered=capability_retention.marker(requested),
+                               read_outcome=capability_reads.outcome(requested))
             self.conn.commit()  # Durable decision; a restart never needs to ask the model again.
             outcome = founder_batch.execute(self.conn, self.rules, agent_id, tick, self.now())
             self.conn.commit()

@@ -55,6 +55,20 @@ def test_marker_is_metadata_for_delivered_capability_help_only():
                                         'data': {'name': 'x'}}) is None  # truncated/partial metadata
 
 
+def test_read_outcome_telemetry_is_fixed_codes_only():
+    from arena import capability_reads
+    assert capability_reads.outcome(None) is None
+    assert capability_reads.outcome(delivered('artifact_create')) == {
+        'version': 1, 'status': 'delivered', 'capability': 'capability_help'}
+    unavailable = {'capability': 'research', 'status': 'unavailable', 'error': 'capability_read_unavailable',
+                   'retry_after_seconds': 5}
+    assert capability_reads.outcome(unavailable) == {
+        'version': 1, 'status': 'unavailable', 'capability': 'research', 'error': 'capability_read_unavailable'}
+    odd = {'status': 'unavailable', 'capability': 'Free Text!', 'error': 'not a code'}
+    assert capability_reads.outcome(odd) == {'version': 1, 'status': 'unavailable', 'capability': None}
+    assert capability_reads.outcome({'status': 'other'}) is None
+
+
 def test_retained_contract_is_complete_actor_bound_and_expires_after_24_hours(case):
     record(case, 'alder', 1, case.now, delivered('artifact_create'))
     later = case.now + timedelta(hours=1)
@@ -155,5 +169,14 @@ def test_scheduler_delivers_then_retains_without_extra_inference(case):
         for state in by_hour[2]:
             assert 'requested_read' not in state
             assert [entry['name'] for entry in state['retained_contracts']['entries']] == ['artifact_create']
+        rows = case.conn.execute('''SELECT tick,private FROM society_turns
+            WHERE agent_id=%s ORDER BY tick''', (captures[0]['you']['id'],)).fetchall()
+        assert len(rows) == 3
+        assert 'capability_read_outcome' not in rows[0]['private']  # nothing requested earlier
+        assert rows[1]['private']['capability_read_attempted'] is True
+        assert rows[1]['private']['capability_read_outcome'] == {
+            'version': 1, 'status': 'delivered', 'capability': 'capability_help'}
+        assert 'capability_read_outcome' not in rows[2]['private']
+        assert 'artifact_create' not in json.dumps(rows[1]['private']['capability_read_outcome'])
         assert book.totals() == {'charged': 0, 'reserved': 0}
         assert not society.clock(case.conn)['paused']
