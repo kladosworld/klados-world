@@ -4,13 +4,20 @@ from psycopg.types.json import Jsonb
 from arena import society, society_life
 
 
-def save(conn, agent_id, tick, decision, settings, charged, origin, *, recall=None, capability_state=None):
+def save(conn, agent_id, tick, decision, settings, charged, origin, *, recall=None, capability_state=None,
+         read_delivered=None, read_outcome=None):
     private = {'batch_version': 1, 'phase': 'ready', 'decision': decision,
                'settings': settings, 'origin': origin}
     if recall is not None:
         private['recall'] = recall  # Count-only read evidence, never retrieved content.
     if capability_state is not None:
         private['capability_state'] = capability_state  # Trusted transport metadata, not agent-authored memory.
+    if read_delivered is not None:
+        # Name/offset/revision of a delivered static capability_help page; never its content.
+        private['capability_read_delivered'] = read_delivered
+    if read_outcome is not None:
+        # Fixed status/capability/error codes of this turn's hosted read delivery.
+        private['capability_read_outcome'] = read_outcome
     changed = conn.execute('''UPDATE society_turns SET private=private || %s::jsonb, charged_microusd=%s
         WHERE agent_id=%s AND tick=%s AND status='claimed'
         AND private IN ('{}'::jsonb, '{"capability_read_attempted":true}'::jsonb)

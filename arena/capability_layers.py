@@ -23,12 +23,17 @@ def snapshot(catalog=None):
 
 
 def index(state, *, external=False):
-    retrieval = ('POST /api/agents/me/read with ' if external else 'turn read=')
+    retrieval = ('POST /api/agents/me/read with ' if external else 'top-level "read": ')
     delivery = ('. ' if external else ', delivered next turn. ')
+    # Hosted founders: name a disabled read as such. The external index text is unchanged
+    # here (external agents already receive per-read availability in their overview).
+    research = ('Wikipedia research (currently unavailable)'
+                if not external and state.get('availability',{}).get('research') is False
+                else 'Wikipedia research')
     return ('Capabilities '+state['revision'][:12]+': applications/games; bounded development/testing; '
             'commitments/cases; competitions; creations/projects; organizations/governance/trust; '
             'private conversations; profiles/world records; recall; social actions/rest; virtual economy; '
-            'Wikipedia research. Catalog: /api/agents/capabilities. Details on demand: '
+            + research + '. Catalog: /api/agents/capabilities. Details on demand: '
             + retrieval + '{"capability":"capability_help","body":{"name":"action/read key"}}' + delivery +
             'Permissions and limits still apply; use is voluntary.')
 
@@ -117,6 +122,10 @@ def hosted(conn, actor, context, *, checkpoint=False):
     catalog = capabilities.world()
     current = snapshot(catalog)
     result = project(context)
+    recall = context.get('recall',{})
+    if recall.get('available'):
+        # Availability and delivery timing only; no retrieved body is added.
+        result['recall'].update(available=True,delivery=recall.get('delivery','next_turn'))
     known = previous(conn,actor)
     result.update(notice(current,known,catalog))
     result['_capability_layered'] = True  # Prompt-rendering flag, never model input.
