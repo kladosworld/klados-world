@@ -193,6 +193,10 @@ class Worker:
             requested = capability_reads.hosted(self.conn, agent_id, tick, self.rules, self.now())
             if requested is not None:
                 context['requested_read'] = requested
+            from arena import capability_retention
+            retained = capability_retention.context(self.conn, agent_id, self.now(), exclude=requested)
+            if retained is not None:
+                context['retained_contracts'] = retained
         capability_state = None
         recalled = context.get('recall', {}).get('result')
         if settings is not None:
@@ -228,7 +232,9 @@ class Worker:
             counts = ({'scope':recalled['request']['scope'], 'results':len(recalled['items']),
                        'status':recalled['status']} if recalled is not None else None)
             founder_batch.save(self.conn, agent_id, tick, decision, settings, result.charged_microusd, origin,
-                               recall=counts, capability_state=capability_state)
+                               recall=counts, capability_state=capability_state,
+                               read_delivered=capability_retention.marker(requested),
+                               read_outcome=capability_reads.outcome(requested))
             self.conn.commit()  # Durable decision; a restart never needs to ask the model again.
             outcome = founder_batch.execute(self.conn, self.rules, agent_id, tick, self.now())
             self.conn.commit()
