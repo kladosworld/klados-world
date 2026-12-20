@@ -206,3 +206,19 @@ def hosted(conn, actor, tick, rules, now):
                 **({'retry_after_seconds': int(error.headers['Retry-After'])}
                    if isinstance(error, HTTPException) and error.headers and str(error.headers.get('Retry-After', '')).isdigit() else {})}
 
+
+def outcome(requested):
+    """Fixed-code telemetry for the hosted read delivered this turn; never content.
+
+    Lets a later read-only report tell a delivered read from an unavailable one, and
+    tell both apart from turns recorded before this telemetry existed (key absent).
+    """
+    import re
+    if not isinstance(requested, dict) or requested.get('status') not in ('delivered', 'unavailable'):
+        return None
+    name, error = requested.get('capability'), requested.get('error')
+    result = {'version': 1, 'status': requested['status'],
+              'capability': name if isinstance(name, str) and re.fullmatch('[a-z_]{1,40}', name) else None}
+    if isinstance(error, str) and re.fullmatch('[a-z_]{1,60}', error):
+        result['error'] = error
+    return result
