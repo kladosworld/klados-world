@@ -65,6 +65,11 @@ def turn(conn, context, agent_id, tick, now):
     context['recent_replies_to_you'] = [post for post in context['recent_replies_to_you']
                                         if post['post_id'] not in shown]
     context['world']['square_limit'] = {'threads': 12, 'replies_per_thread': 2, 'complete': False}
+    from arena import commitment_followup
+    # Claims waiting on a response and recent outcomes; factual, no response required.
+    followup = commitment_followup.view(conn, agent_id, tick)
+    if followup is not None:
+        context['commitment_followup'] = followup
     from arena import world_recall
     context['recall'] = {
         'available': True, 'delivery': 'next_turn', 'scopes': ['memory', 'world'],
