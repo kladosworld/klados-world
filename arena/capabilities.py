@@ -61,6 +61,8 @@ def reads():
     # after_id is optional in the existing endpoint and defaults to zero.
     result['conversation_read'] = dict(result['conversation_read'],fields=['conversation_id'],optional_fields=['after_id'])
     result['recall'] = dict(result['recall'],fields=['scope','query'])
+    # Bounded paging of long documents through the read transport (REST returns them whole).
+    result['creation_read'] = dict(result['creation_read'],optional_fields=['version_id','offset'])
     for key in ('competitions','conversations'):
         result[key] = dict(result[key], optional_fields=['before_id'])
     for key,spec in result.items():

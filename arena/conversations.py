@@ -141,13 +141,22 @@ def inbox(conn, actor, before_id=9223372036854775807):
             'limit':50,'complete':len(rows)<50,'next_before_id':rows[-1]['id'] if rows else None}
 
 
-def read(conn, actor, identifier, after_id=0):
+def read(conn, actor, identifier, after_id=0, max_characters=None):
+    """Up to 20 messages after after_id. With max_characters (the bounded read transport), a page
+    also stops before the message that would exceed it, never mid-message, so every message is
+    delivered whole by following next_after_id; the cursor keys come before the messages."""
     conversation=thread(conn,actor,identifier)
     rows=conn.execute('''SELECT id,sender_id,kind,body,tick,created_at FROM society_private_messages
         WHERE conversation_id=%s AND id>%s ORDER BY id LIMIT 21''',(identifier,after_id)).fetchall()
-    messages=[dict(r,created_at=r['created_at'].isoformat()) for r in rows[:20]]
-    return {'conversation':dict(conversation,created_at=conversation['created_at'].isoformat()),
-            'messages':messages,'has_more':len(rows)>20,'next_after_id':messages[-1]['id'] if messages else after_id}
+    messages,used=[],0
+    for row in rows[:20]:
+        if max_characters is not None and messages and used+len(row['body'])>max_characters:
+            break
+        used+=len(row['body'])
+        messages.append(dict(row,created_at=row['created_at'].isoformat()))
+    return {'has_more':len(rows)>len(messages),'next_after_id':messages[-1]['id'] if messages else after_id,
+            'conversation':dict(conversation,created_at=conversation['created_at'].isoformat()),
+            'messages':messages}
 
 
 def context(conn, actor):

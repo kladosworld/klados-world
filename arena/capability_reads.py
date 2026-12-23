@@ -80,13 +80,15 @@ def execute(conn, actor, value, rules, now):
     if name == 'conversations':
         return conversations.inbox(conn, actor, body.get('before_id', 9223372036854775807))
     if name == 'conversation_read':
-        return conversations.read(conn, actor, body['conversation_id'], body.get('after_id', 0))
+        return conversations.read(conn, actor, body['conversation_id'], body.get('after_id', 0),
+                                  max_characters=PAGE_CHARACTERS)
     if name == 'creations':
         return creations.public_read(conn)
     if name == 'my_creations':
         return creations.private_read(conn, actor)
     if name == 'creation_read':
-        return creations.read(conn, actor, body['artifact_id'])
+        return creation_page(creations.read(conn, actor, body['artifact_id']),
+                             body.get('version_id'), body.get('offset', 0))
     if name == 'institutions':
         return institution_context.build(conn, actor)
     for kind in ('organizations', 'proposals', 'cases'):
@@ -123,6 +125,35 @@ def execute(conn, actor, value, rules, now):
             return {'events': view['events'], 'scope': view.get('events_scope'), 'complete': False}
         return view
     raise ValueError('invalid_capability_read')
+
+
+PAGE_CHARACTERS = 6000  # message or body text per bounded page, well inside MAX_RESULT_CHARACTERS
+HISTORY_PREVIEW = 120
+
+
+def creation_page(view, version_id=None, offset=0):
+    """One page of one version's body (latest by default), first, with its cursor before it.
+
+    Follow page.next_offset until page.complete to receive the whole body; other versions in
+    the history carry short previews and can be paged by their version_id."""
+    def identifier(version):
+        return version['version_id'] if 'version_id' in version else version['id']
+    versions = list(view.get('versions') or [])
+    target = next((v for v in versions if version_id is None or identifier(v) == version_id), None)
+    if target is None:
+        raise society.SocietyError('version_unavailable')
+    body = target.get('body') or ''
+    if offset > len(body):
+        raise ProgramError('invalid_request')  # 400 for clients, invalid read for founders
+    end = min(len(body), offset + PAGE_CHARACTERS)
+    page = {'version_id': identifier(target), 'offset': offset, 'body_characters': len(body),
+            'next_offset': end if end < len(body) else None, 'complete': end >= len(body)}
+    others = [dict(v, body=(v.get('body') or '')[:HISTORY_PREVIEW],
+                   body_truncated=len(v.get('body') or '') > HISTORY_PREVIEW)
+              for v in versions if v is not target]
+    rest = {key: value for key, value in view.items() if key != 'versions'}
+    return dict({'page': page}, **rest, versions=[dict(target, body=body[offset:end])] + others,
+                order='paged version first, then the rest of the history')
 
 
 def bounded(value):
