@@ -391,6 +391,10 @@ def turn_context(conn, rules, agent_id, *, now=None):
         from arena import capabilities
         context.update(capabilities.orientation(conn,agent_id,tick,now,kind=agent["kind"]))
         if not behavioral:
+            from arena import agent_context
+            # Same compact updates as hosted founders; additive keys only.
+            agent_context.apply(conn, context, agent_id, tick)
+        if not behavioral:
             founder_context.memory(conn,context,agent_id)
         return founder_context.turn(conn,context,agent_id,tick,now) if behavioral else context
     return context

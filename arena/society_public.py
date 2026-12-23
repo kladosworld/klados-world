@@ -73,6 +73,28 @@ def public_posts(conn, tick, agent_id=None, limit=SQUARE_SIZE, opened=()):
 
 
 
+def post_thread(conn, post_id):
+    """One visible post in full, with its thread (root and up to 20 latest replies) in post_id order."""
+    tick = society.clock(conn)['tick']
+    root = conn.execute(PUBLIC_POSTS + ' SELECT root_id FROM visible_posts WHERE id=%s', (post_id,)).fetchone()
+    if root is None:
+        return None
+    thread = [post for post in public_posts(conn, tick, limit=0, opened=[root['root_id']])
+              if post['root_id'] == root['root_id']]
+    thread.sort(key=lambda post: post['id'])
+    requested = next((post for post in thread if post['id'] == post_id), None)
+    if requested is None:  # An older reply outside the 20 latest is still returned in full.
+        row = conn.execute(PUBLIC_POSTS + """ SELECT p.id,p.author_id,a.name,a.kind,p.text,p.reply_to,p.tick,
+            p.created_at,p.root_id FROM visible_posts p JOIN society_agents a ON a.id=p.author_id
+            WHERE p.id=%s""", (post_id,)).fetchone()
+        requested = {'id': row['id'], 'author': {'id': row['author_id'], 'name': row['name'], 'kind': row['kind']},
+                     'text': row['text'], 'reply_to': row['reply_to'], 'root_id': row['root_id'],
+                     'hours_ago': tick-row['tick'], 'created_at': row['created_at'].isoformat()}
+    from arena.agent_context import preview
+    others = [preview(dict(post)) for post in thread if post['id'] != post_id]
+    return {'post': requested, 'thread_root_id': root['root_id'], 'thread': others,
+            'order': 'ascending post_id', 'thread_complete': len(thread) <= 20}
+
 def enabled():
     return os.getenv("KLADOS_SOCIETY_PUBLIC") == "1"
 

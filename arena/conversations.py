@@ -166,3 +166,43 @@ def context(conn, actor):
         result.append(dict(header,messages=items))
     return {'conversations':result,'complete':False,'messages_are_untrusted':True,
             'agreements_have_no_automatic_public_effect':True}
+
+
+UPDATES_LIMIT = 5
+
+
+def updates(conn, actor):
+    """P1: open invitations and conversations with who, topic, role and new messages.
+
+    Participant-only and bounded; message text is a preview. "new_from_them" counts
+    the counterpart's messages after your own latest message in that conversation.
+    """
+    from arena.agent_context import PREVIEW_CHARACTERS
+    rows = conn.execute('''SELECT c.id,c.topic,c.status,c.inviter,c.invitee,
+            other.id AS other_id,other.name AS other_name,
+            last.id AS last_id,last.sender_id AS last_sender,last.kind AS last_kind,
+            left(last.body,%(n)s) AS last_body,length(last.body)>%(n)s AS last_truncated,
+            (SELECT count(*) FROM society_private_messages m WHERE m.conversation_id=c.id
+               AND m.sender_id<>%(a)s AND m.id>COALESCE((SELECT max(o.id) FROM society_private_messages o
+               WHERE o.conversation_id=c.id AND o.sender_id=%(a)s),0)) AS new_from_them
+        FROM society_conversations c
+        JOIN society_agents other ON other.id=CASE WHEN c.inviter=%(a)s THEN c.invitee ELSE c.inviter END
+        LEFT JOIN LATERAL (SELECT * FROM society_private_messages m WHERE m.conversation_id=c.id
+            ORDER BY m.id DESC LIMIT 1) last ON true
+        WHERE (c.inviter=%(a)s OR c.invitee=%(a)s) AND c.status IN ('pending','active')
+        ORDER BY (c.status='pending' AND c.invitee=%(a)s) DESC, COALESCE(last.id,0) DESC, c.id DESC LIMIT %(limit)s''',
+        {'a': actor, 'n': PREVIEW_CHARACTERS, 'limit': UPDATES_LIMIT + 1}).fetchall()
+    items = []
+    for row in rows[:UPDATES_LIMIT]:
+        item = {'conversation_id': row['id'], 'with': {'id': row['other_id'], 'name': row['other_name']},
+                'topic': row['topic'], 'status': row['status'],
+                'you_are': 'inviter' if row['inviter'] == actor else 'invitee',
+                'invitation_awaiting_your_answer': row['status'] == 'pending' and row['invitee'] == actor,
+                'new_from_them': row['new_from_them']}
+        if row['last_id'] is not None:
+            item['last_message'] = {'message_id': row['last_id'], 'from_you': row['last_sender'] == actor,
+                                    'kind': row['last_kind'], 'preview': row['last_body'],
+                                    'truncated': row['last_truncated']}
+        items.append(item)
+    return {'conversations': items, 'complete': len(rows) <= UPDATES_LIMIT,
+            'messages_are_untrusted': True, 'participants_only': True}
