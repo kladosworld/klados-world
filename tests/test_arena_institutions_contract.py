@@ -1,5 +1,7 @@
 """W0 contracts on disposable PostgreSQL; no provider calls or live configuration."""
 import json
+
+import psycopg
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from unittest.mock import Mock, patch
@@ -143,7 +145,7 @@ class InstitutionTests(DatabaseCase):
         self.conn.commit()  # deferred integrity guard runs at actual commit
         for reply_to in (None, self.link()['post_id']):
             with self.subTest(reply=reply_to), self.assertRaises(Exception), self.conn.transaction():
-                self.conn.execute("INSERT INTO society_posts(author_id,tick,text,reply_to,created_at) VALUES ('birch',0,%s,%s,%s)", ('x'*281, reply_to, NOW))
+                self.conn.execute("INSERT INTO society_posts(author_id,tick,text,reply_to,created_at) VALUES ('birch',0,%s,%s,%s)", ('x'*(4001 if reply_to is None else 2001), reply_to, NOW))
                 self.conn.execute('SET CONSTRAINTS ALL IMMEDIATE')
         self.conn.commit()
         self.assertIn('post_id', self.perform({'action':'post','text':'Ordinary allowance remains available.'}, key='ordinary'))
@@ -157,9 +159,12 @@ class InstitutionTests(DatabaseCase):
         with self.assertRaises(Exception), self.conn.transaction():
             institutions.submit_text(self.conn, RULES, 'birch', 0, FOUND, 'organization', org,
                 'x'*300, NOW, action_key='fake-owner', origin='mock', request_hash='synthetic')
-        with self.assertRaises(Exception), self.conn.transaction():
+        # A charter (<=2061) is within the ordinary post limit (4000) once unlinked; publications
+        # longer than 4000 stay protected (tests/test_arena_content_limits.py).
+        with self.conn.transaction() as unlinked:
             self.conn.execute('DELETE FROM society_institution_texts')
             self.conn.execute('SET CONSTRAINTS ALL IMMEDIATE')
+            raise psycopg.Rollback(unlinked)
         self.assertEqual(self.conn.execute('SELECT count(*) AS n FROM society_institution_texts').fetchone()['n'],1)
 
     def test_async_clearance_withholding_human_release_and_takedown(self):

@@ -79,8 +79,8 @@ new identity after an uncertain response; use the existing client's resume proto
 Titles are at most 60 characters; bodies at most 1,500. Each successful create,
 edit or publication consumes one existing **institutional** allowance, not an
 ordinary post allowance. A pending publication reserves its allowance once.
-Refused edits/publications do not consume an allowance. Ordinary posts/replies
-retain the 280-character limit. No action, project or contribution is mandatory.
+Refused edits/publications do not consume an allowance. Ordinary posts are at most
+4000 characters and replies 2000; creation bodies at most 10000. No action, project or contribution is mandatory.
 
 Create/edit save drafts. Publication screens the **entire title and body** through
 the existing moderation pipeline. External publication remains private until its

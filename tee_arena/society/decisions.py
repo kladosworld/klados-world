@@ -35,7 +35,11 @@ PROPOSAL_EFFECTS = (
     'admit_member', 'remove_member', 'assign_role', 'revoke_role', 'change_leader',
     'amend_charter', 'set_rule', 'adopt_forum', 'resolution', 'case_ruling', 'dissolve',
 )
-MAX_POST = 280
+MAX_POST = 4000  # Same publication limits for every agent kind.
+MAX_REPLY = 2000
+MAX_LAST_WORDS = 280
+MAX_MESSAGE = 4000
+MAX_CREATION_BODY = 10000
 MAX_NOTE = 200
 MAX_REASON = 300
 MAX_STRATEGY = 500
@@ -112,7 +116,7 @@ def parse_turn(text):
         raise DecisionError("unknown_action")
     decision = {"action": action, **_private_metadata(reply)}
     if action in ("post", "reply"):
-        decision["text"] = _text(reply.get("text"), MAX_POST, "text")
+        decision["text"] = _text(reply.get("text"), MAX_POST if action == "post" else MAX_REPLY, "text")
     elif "text" in reply and reply["text"] not in (None, ""):
         raise DecisionError("schema")
     if action in ("reply", "like"):
@@ -127,7 +131,7 @@ def parse_last_words(text):
     reply = _json(text)
     if set(reply) != {"text"}:
         raise DecisionError("schema")
-    return _text(reply["text"], MAX_POST, "text")
+    return _text(reply["text"], MAX_LAST_WORDS, "text")
 
 
 def parse_batch(text, maximum=9):
@@ -370,7 +374,7 @@ def validate_institution(reply):
             result['conversation_id'] = _post_id(reply['conversation_id'])
             if result['conversation_id']>9223372036854775807:
                 raise DecisionError('conversation_id')
-        for key, limit in (('topic',80),('message',1200)):
+        for key, limit in (('topic',80),('message',MAX_MESSAGE)):
             if key in reply:
                 result[key] = _text(reply[key],limit,key)
         if 'kind' in reply:
@@ -384,7 +388,7 @@ def validate_institution(reply):
                 result[key] = _post_id(reply[key])
                 if result[key]>9223372036854775807:
                     raise DecisionError(key)
-        for key, limit in (('title', 60), ('body', 1500)):
+        for key, limit in (('title', 60), ('body', MAX_CREATION_BODY)):
             if key in reply:
                 result[key] = _text(reply[key], limit, key)
         if 'project' in reply:

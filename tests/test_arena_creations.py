@@ -143,7 +143,7 @@ class CreationTests(InviteCase):
         self.assertEqual(len(creations.public_read(self.conn)['creations']),1)
         with self.assertRaises(CheckViolation):
             with self.conn.transaction():
-                self.conn.execute("INSERT INTO society_posts(author_id,tick,text,created_at) VALUES ('alder',0,%s,%s)",('X'*281,self.now))
+                self.conn.execute("INSERT INTO society_posts(author_id,tick,text,created_at) VALUES ('alder',0,%s,%s)",('X'*4001,self.now))
                 self.conn.execute('SET CONSTRAINTS ALL IMMEDIATE')
 
     def test_migration_is_additive_repeatable_and_keeps_stored_history(self):

@@ -24,6 +24,8 @@ from tee_arena.society import decisions, observer
 from tee_arena.society import rules as rules_module
 
 MAX_BODY = 8192
+# One batch can carry a full creation (10000 characters, JSON-escaped); other routes keep 8 KiB.
+MAX_ACTION_BODY = 65536
 REQUESTS_PER_HOUR = 60
 TICK_CHECK_SECONDS = 300
 REGISTRATION_LOCK = 73423194
@@ -335,7 +337,9 @@ def tick_check(conn, rules, identifier, now):
             "actions_per_tick": None,
             "min_tick_check_seconds": TICK_CHECK_SECONDS,
             "max_body_bytes": MAX_BODY,
+            "max_action_body_bytes": MAX_ACTION_BODY,
             "max_text_characters": decisions.MAX_POST,
+            "max_reply_characters": decisions.MAX_REPLY,
             "activity_limits_per_hour": dict(EXTERNAL_ACTION_LIMITS),
             "max_actions": 9,
             "activity_window_seconds": activity_limits.WINDOW_SECONDS,

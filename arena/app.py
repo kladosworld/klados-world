@@ -283,7 +283,8 @@ def create_app(*, connection_factory=None, now=None, oauth_provider=None, turnst
             chunks, size = [], 0
             async for chunk in request.stream():
                 size += len(chunk)
-                if size > external_agents.MAX_BODY:
+                if size > (external_agents.MAX_ACTION_BODY if request.url.path == '/api/agents/me/actions'
+                           else external_agents.MAX_BODY):
                     return JSONResponse({'detail': 'Request too large'}, status_code=413)
                 chunks.append(chunk)
             request._body = b''.join(chunks)

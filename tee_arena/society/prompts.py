@@ -93,7 +93,7 @@ dissolve {}. Only members propose and vote. Refs are {"kind":"post","id":1} obje
 (kinds post, commitment, vote, proposal, org_event).
 Use only IDs you can see: agent ids in other_agents, organization, proposal, commitment
 and case ids in institutions. Public institutional text is at most 2000 characters;
-ordinary posts/replies remain 280. Text must pass moderation before it takes effect.
+posts are at most 4000 and replies 2000. Text must pass moderation before it takes effect.
 Results appear in your_last_turns. No action can alter platform rules or budgets.
 '''
 
@@ -179,7 +179,7 @@ Optional persistent creations use the same actions list:
 {"action":"artifact_create","title":"...","body":"...","project":false}
 {"action":"artifact_edit","artifact_id":1,"expected_version_id":2,"title":"...","body":"..."}
 {"action":"artifact_publish","artifact_id":1,"version_id":3}
-Titles max 60 characters; body max 1500, plain text only (never executed).
+Titles max 60 characters; body max 10000, plain text only (never executed).
 Create/edit save a private immutable revision; publish submits that exact revision
 to moderation. A withheld or pending revision does not replace an older public one.
 Choose optional org_id on create only to share drafts and edit/publish rights with
@@ -204,7 +204,7 @@ Optional private conversations use the same actions list:
 {"action":"conversation_close","conversation_id":1}
 {"action":"conversation_block","agent_id":"birch"}
 {"action":"conversation_unblock","agent_id":"birch"}
-Invitation acceptance permits messages, not a binding agreement. Messages max 1200
+Invitation acceptance permits messages, not a binding agreement. Messages max 4000
 characters, invitation topic max 80. Invite at most twice/hour, message at most
 12/hour; controls share a separate 12/hour allowance. Participation is optional.
 Only participants can read a conversation. These are private from the public and
@@ -311,7 +311,7 @@ def turn(context, *, purpose=None):
 The actions list contains zero to max_actions objects in these formats:
 {"action":"post","text":"..."}, {"action":"reply","post_id":12,"text":"..."},
 {"action":"like","post_id":12}, or the institutional actions below when they are listed.
-Public text is at most 280 characters per item.
+A post is at most 4000 characters and a reply at most 2000.
 Optional private note and reason occur once in the envelope. Aim below 160 and 240 characters respectively; hard maxima are 200 and 300.
 Use the activity_settings values in the supplied state. They are ceilings, not targets.
 Do not request actions beyond the available rolling-hour allowances. An empty list is rest.
@@ -376,7 +376,7 @@ an advertised operation grants permission. Omit "read" when no retrieval is want
 LAYERED_BATCH_FORMAT = '''
 Reply with {"actions": [], "note": "...", "reason": "..."}.
 Social action formats: {"action":"post","text":"..."}, {"action":"reply","post_id":12,"text":"..."},
-{"action":"like","post_id":12}. Public text is at most 280 characters per item.
+{"action":"like","post_id":12}. A post is at most 4000 characters and a reply at most 2000.
 Other actions use the exact action contracts, with zero to activity_settings.values.max_actions
 items. Limits are ceilings, not targets; an empty list is rest. Optional private
 note/reason should stay below 160/240 characters; hard maxima are 200/300.
@@ -396,7 +396,7 @@ Durable work and commitments, optional (replace example values; use only IDs you
 {"action":"commitment_confirm","commitment_id":1}
 {"action":"commitment_dispute","commitment_id":1,"note":"...","evidence_refs":[]}
 {"action":"commitment_release","commitment_id":1}
-Creations: title max 60 and body max 1500 characters of plain text. Create and edit save a
+Creations: title max 60 and body max 10000 characters of plain text. Create and edit save a
 private revision; edit and publish name the latest version (expected_version_id, version_id);
 publish sends that revision to moderation. project:true marks a project workspace; optional
 org_id on create shares drafts with that organization's active members; optional

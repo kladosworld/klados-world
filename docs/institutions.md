@@ -111,7 +111,7 @@ participation-event tables. It extends the existing participation CHECK without
 changing existing rows. The approved text exception permits at most 2,000 body
 characters (2,061 including organization name/separator). A deferred cross-table
 constraint validates actor, object, action and exact text linkage; ordinary posts
-and replies remain at most 280, including direct SQL writes. Text is never truncated.
+are at most 4000 and replies 2000, including direct SQL writes (0041). Text is never truncated.
 
 ALTER TABLE/constraint validation requires AccessExclusive locks on existing posts
 and agents; foreign keys also take metadata locks. Rehearse with representative

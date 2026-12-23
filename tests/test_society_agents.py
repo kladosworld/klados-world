@@ -16,7 +16,7 @@ class DecisionTests(unittest.TestCase):
     def test_unusable_turns_have_fixed_codes(self):
         cases = [("I will post!", "invalid_json"), ('["post"]', "schema"), ('{"action": "vote"}', "schema"),
                  ('{"action": "delete_database"}', "unknown_action"),
-                 ('{"action": "post"}', "text"), ('{"action": "post", "text": "%s"}' % ("x" * 281), "text"),
+                 ('{"action": "post"}', "text"), ('{"action": "post", "text": "%s"}' % ("x" * 4001), "text"),
                  ('{"action": "reply", "text": "hi"}', "post_id"), ('{"action": "like", "post_id": true}', "post_id"),
                  ('{"action": "rest", "text": "hidden post"}', "schema"), ('{"action": "rest", "admin": 1}', "schema"),
                  ('{"action": "post", "text": "a\\u0000b"}', "text")]
