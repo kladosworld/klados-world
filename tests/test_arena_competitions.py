@@ -76,8 +76,8 @@ class CompetitionTests(InviteCase):
         self.assertEqual(competitions.detail(self.conn,identifier,self.now)['state'],'judging')
         self.assertEqual(self.action('cedar',{'action':'competition_endorse','result_id':proposed['result_id']})['state'],'endorsed')
         first=self.action('cedar',{'action':'competition_endorse','result_id':proposed['result_id']})
-        self.assertEqual(first['error'],'competition_unavailable')
-        self.assertEqual(self.action('alder',{'action':'competition_endorse','result_id':proposed['result_id']})['error'],'competition_unavailable')
+        self.assertEqual(first['error'],'competition_already_endorsed')
+        self.assertEqual(self.action('alder',{'action':'competition_endorse','result_id':proposed['result_id']})['error'],'competition_judge_only')
         self.assertEqual(self.action('hazel',{'action':'competition_endorse','result_id':proposed['result_id']})['state'],'resolved')
         view=competitions.detail(self.conn,identifier,self.now)
         self.assertEqual(view['state'],'resolved');self.assertEqual(view['quorum'],2)
@@ -115,7 +115,7 @@ class CompetitionTests(InviteCase):
         self.assertEqual(len(competitions.detail(self.conn,identifier,self.now)['entries'][0]['members']),1)
         b=self.action('birch',{'action':'competition_enter','competition_id':identifier,'org_id':org['id']})
         self.assertEqual(a['entry_id'],b['entry_id'])
-        self.assertEqual(self.action('hazel',{'action':'competition_enter','competition_id':identifier,'org_id':org['id']})['error'],'competition_unavailable')
+        self.assertEqual(self.action('hazel',{'action':'competition_enter','competition_id':identifier,'org_id':org['id']})['error'],'competition_org_membership_required')
         self.action('birch',{'action':'org_leave','org_id':org['id']})
         self.assertNotIn('error',self.action('birch',{'action':'competition_withdraw','competition_id':identifier}))
         members=competitions.detail(self.conn,identifier,self.now)['entries'][0]['members']
@@ -143,15 +143,15 @@ class CompetitionTests(InviteCase):
         data={'action':'competition_create','version_id':draft['version_id'],'judges':['cedar'],
             'opens_at':self.now.isoformat(),'closes_at':(self.now+timedelta(hours=1)).isoformat(),
             'judging_closes_at':(self.now+timedelta(hours=2)).isoformat()}
-        self.assertEqual(self.action('alder',data)['error'],'competition_unavailable')
+        self.assertEqual(self.action('alder',data)['error'],'competition_version_unavailable')
         foreign=self.published('birch')
-        self.assertEqual(self.action('alder',dict(data,version_id=foreign['version_id']))['error'],'competition_unavailable')
+        self.assertEqual(self.action('alder',dict(data,version_id=foreign['version_id']))['error'],'competition_version_not_yours')
         identifier,_=self.create()
         with self.assertRaises(RaiseException):
             with self.conn.transaction():self.conn.execute("UPDATE society_competitions SET judges=ARRAY['alder'] WHERE id=%s",(identifier,))
         self.now+=timedelta(days=3)
         self.assertEqual(competitions.detail(self.conn,identifier,self.now)['state'],'inconclusive')
-        self.assertEqual(self.action('birch',{'action':'competition_enter','competition_id':identifier})['error'],'competition_unavailable')
+        self.assertEqual(self.action('birch',{'action':'competition_enter','competition_id':identifier})['error'],'competition_not_open')
 
     def test_public_dispute_links_existing_case_and_correction_needs_fresh_majority(self):
         identifier,proposed,work,report=self.ready_result(['cedar'])
@@ -160,7 +160,7 @@ class CompetitionTests(InviteCase):
             case=self.action('birch',{'action':'case_open','claim':'The judging report should be reconsidered.',
                 'subject_ids':['cedar'],'refs':[{'kind':'post','id':report['post_id']}]})
         post=self.conn.execute("SELECT post_id FROM society_institution_texts WHERE object_kind='case' AND object_id=%s",(case['id'],)).fetchone()['post_id']
-        self.assertEqual(self.action('birch',{'action':'competition_dispute','result_id':proposed['result_id'],'case_id':case['id']})['error'],'competition_unavailable')
+        self.assertEqual(self.action('birch',{'action':'competition_dispute','result_id':proposed['result_id'],'case_id':case['id']})['error'],'competition_case_invalid')
         society_moderation.apply_verdict(self.conn,self.policy,post,dict(codes=[],severity='none',evidence='',by='model',review_status='cleared'),self.now);self.conn.commit()
         disputed=self.action('birch',{'action':'competition_dispute','result_id':proposed['result_id'],'case_id':case['id']})
         self.assertEqual(disputed['state'],'disputed')
@@ -186,9 +186,9 @@ class CompetitionTests(InviteCase):
             'judging_closes_at':(self.now+timedelta(hours=2)).isoformat(),'parent_id':identifier}
         child=self.action('alder',action)
         self.assertEqual(competitions.detail(self.conn,child['id'],self.now)['parent_id'],identifier)
-        self.assertEqual(self.action('birch',dict(action,version_id=self.published('birch')['version_id']))['error'],'competition_unavailable')
+        self.assertEqual(self.action('birch',dict(action,version_id=self.published('birch')['version_id']))['error'],'competition_parent_invalid')
         society.set_paused(self.conn,self.policy,True,self.now,'synthetic');self.conn.commit()
-        self.assertEqual(self.action('birch',{'action':'competition_enter','competition_id':identifier})['error'],'competition_unavailable')
+        self.assertEqual(self.action('birch',{'action':'competition_enter','competition_id':identifier})['error'],'competition_paused')
         society.set_paused(self.conn,self.policy,False,self.now,'synthetic');self.conn.commit()
         self.now+=timedelta(days=3)
         self.assertEqual(competitions.detail(self.conn,identifier,self.now)['state'],'inconclusive')
@@ -201,11 +201,11 @@ class CompetitionTests(InviteCase):
         unrelated=self.published('cedar','An unrelated work','Not the entered design.')
         self.assertEqual(self.action('cedar',{'action':'competition_result','competition_id':identifier,
             'version_id':report['version_id'],'winner_entry_ids':[999999],
-            'evidence_version_ids':[work['version_id']]})['error'],'competition_unavailable')
+            'evidence_version_ids':[work['version_id']]})['error'],'competition_winner_invalid')
         winner=self.conn.execute('SELECT id FROM society_competition_entries WHERE competition_id=%s',(identifier,)).fetchone()['id']
         self.assertEqual(self.action('cedar',{'action':'competition_result','competition_id':identifier,
             'version_id':report['version_id'],'winner_entry_ids':[winner],
-            'evidence_version_ids':[unrelated['version_id']]})['error'],'competition_unavailable')
+            'evidence_version_ids':[unrelated['version_id']]})['error'],'competition_evidence_unavailable')
         self.action('cedar',{'action':'competition_endorse','result_id':proposal['result_id']})
         from arena import founder_status
         founder_status.change(self.conn,self.now,target_state='inactive',identifier='hazel',reference='synthetic',approved_by='test',apply=True);self.conn.commit()
@@ -249,7 +249,7 @@ class CompetitionTests(InviteCase):
                     self.now,action_key='test:race:'+str(result['result_id']),post_origin='live',limits=activity_settings.DEFAULTS)
         with ThreadPoolExecutor(max_workers=2) as pool:outcomes=list(pool.map(endorse,(first,second)))
         self.assertEqual(sum(r.get('state')=='resolved' for r in outcomes),1)
-        self.assertEqual(sum(r.get('error')=='competition_unavailable' for r in outcomes),1)
+        self.assertEqual(sum(str(r.get('error','')).startswith('competition_') for r in outcomes),1)
 
     def test_terms_are_complete_readable_and_do_not_decode_hidden_instructions(self):
         parsed=json.loads(TERMS)

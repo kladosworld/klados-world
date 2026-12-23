@@ -19,6 +19,10 @@ def world(conn, tick, now=None):
             'available_data': 'Bounded context only; no exhaustive historical counts or complete lists.'}
 
 
+ORDER = ('post_id is the only ordering key: higher post_id was recorded later. Posts from one batch '
+         'share posted_at; threads are listed by latest activity, replies by ascending post_id.')
+
+
 def square(conn, agent_id, tick, names):
     roots = conn.execute(PUBLIC_POSTS + '''SELECT p.* FROM visible_posts p
         WHERE p.reply_to IS NULL AND p.author_id<>%s
