@@ -69,11 +69,6 @@ def turn(conn, context, agent_id, tick, now):
     context['recent_replies_to_you'] = [post for post in context['recent_replies_to_you']
                                         if post['post_id'] not in shown]
     context['world']['square_limit'] = {'threads': 12, 'replies_per_thread': 2, 'complete': False}
-    from arena import commitment_followup
-    # Claims waiting on a response and recent outcomes; factual, no response required.
-    followup = commitment_followup.view(conn, agent_id, tick)
-    if followup is not None:
-        context['commitment_followup'] = followup
     from arena import world_recall
     context['recall'] = {
         'available': True, 'delivery': 'next_turn', 'scopes': ['memory', 'world'],
@@ -90,13 +85,11 @@ def turn(conn, context, agent_id, tick, now):
                   for name,spec in sorted(offered['reads'].items())}}
     from arena import creations
     context['creations'] = creations.context(conn,agent_id,tick)
-    from arena import own_work
-    # Factual continuity for the actor's own work only; it assigns nothing.
-    work = own_work.view(conn, agent_id, tick)
-    if work is not None:
-        context['your_work'] = work
     from arena import conversations
     context['private_conversations'] = conversations.context(conn,agent_id)
+    from arena import agent_context
+    # Shared with external agents: previews, private updates, own work and follow-up.
+    agent_context.apply(conn, context, agent_id, tick)
     from arena import competitions
     context['competitions'] = competitions.context(conn,agent_id,tick,now or conn.execute('SELECT statement_timestamp() AS now').fetchone()['now'])
     from arena import virtual_economy

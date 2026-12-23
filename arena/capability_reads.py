@@ -108,7 +108,13 @@ def execute(conn, actor, value, rules, now):
             raise society.SocietyError('profile_unavailable')
         return result
     if name == 'world_square':
-        return society_public.public_view(conn, 'square', opened=[body['post_id']] if 'post_id' in body else [])
+        if 'post_id' in body:
+            # The requested post first and whole, then its own thread only.
+            result = society_public.post_thread(conn, body['post_id'])
+            if result is None:
+                raise society.SocietyError('post_unavailable')
+            return result
+        return society_public.public_view(conn, 'square')
     if name == 'world_statistics':
         return public_experience.statistics(conn)
     if name in ('world_activity', 'events'):
