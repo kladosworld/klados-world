@@ -63,7 +63,7 @@ class SameTurnReadTests(DatabaseCase):
         row = self.turn_row()
         assert row['status'] == 'done' and row['charged_microusd'] == 300
         assert row['private']['consultation']['read_creation'] == self.artifact
-        assert row['private']['same_session_read'] == {'status': 'delivered', 'reads': ['requested_creation']}
+        assert row['private']['same_session_read'] == {'status': 'completed', 'reads': {'read_creation': 'delivered'}}
         assert 'read_creation' not in row['private']['decision']  # not delivered a second time next turn
 
     def test_no_read_means_no_additional_inference(self):
@@ -112,3 +112,13 @@ class SameTurnReadTests(DatabaseCase):
         row = self.turn_row()
         assert row['status'] == 'done'
         assert row['private']['same_session_read'] == {'status': 'fallback', 'error': 'interrupted'}
+
+    def test_an_unavailable_read_is_recorded_as_unavailable_not_delivered(self):
+        hidden = society_life.apply_action(self.conn, RULES, 'birch', self.tick,
+            {'action': 'artifact_create', 'title': 'Private', 'body': 'Not shared.'}, NOW, action_key='b1')['id']
+        self.conn.commit()
+        first = json.dumps({'actions': [], 'read_creation': hidden, 'recall': {'scope': 'memory', 'query': 'ledger'}})
+        assert self.worker([first, json.dumps({'actions': []})]).turn('alder', self.tick) == 'done'
+        assert self.turn_row()['private']['same_session_read'] == {
+            'status': 'completed', 'reads': {'read_creation': 'unavailable', 'recall': 'delivered'}}
+        assert 'artifact_unavailable' in self.calls[1][1][-1]['content']

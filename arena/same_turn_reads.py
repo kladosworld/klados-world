@@ -55,6 +55,19 @@ def deliver(conn, actor, decision, rules, now):
     return results
 
 
+FIELDS = {'requested_read': 'read', 'requested_creation': 'read_creation',
+          'recall_result': 'recall', 'requested_competition': 'read_competition'}
+
+
+def outcomes(results):
+    """Fixed-code telemetry per requested field: delivered or unavailable; never content."""
+    def status(value):
+        if not isinstance(value, dict) or 'error' in value or value.get('status') == 'unavailable':
+            return 'unavailable'
+        return 'delivered'
+    return {FIELDS[key]: status(value) for key, value in sorted(results.items())}
+
+
 def messages(original, first_reply, results):
     data = json.dumps(results, ensure_ascii=False, sort_keys=True, default=str)
     return list(original) + [

@@ -246,6 +246,10 @@ The first reply runs instead, with its read delivered at the next turn as before
 when the society is paused or the kill switch is set, the read cannot run, the
 gateway refuses or fails the call (caps and budgets apply unchanged), the follow-up
 reply is invalid, or the worker stops mid-consultation (recovery never calls the
-model). `same_session_read` records `delivered` with the read kinds or `fallback`
-with a fixed code. A read requested in the final reply arrives at the next turn.
+model). `same_session_read` records `{"status":"completed","reads":{field: "delivered" |
+"unavailable"}}` per requested field (`read`, `read_creation`, `recall`,
+`read_competition`) or `{"status":"fallback","error":code}`; fixed codes only, never
+content. On completion the first reply (with the request) is kept as `consultation`;
+on fallback it stays the `decision` and its read is delivered, and counted, at the
+next turn as before. A read requested in the final reply arrives at the next turn.
 There is never more than one follow-up per turn, and none without a read.

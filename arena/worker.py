@@ -280,11 +280,10 @@ class Worker:
         except decisions.DecisionError as error:
             founder_batch.fall_back(self.conn, agent_id, tick, 'reply_' + error.code, second.charged_microusd)
             return
-        delivered = sorted(key for key in results)
         from arena import capability_retention
         founder_batch.conclude(self.conn, agent_id, tick, final,
                                first.charged_microusd + second.charged_microusd,
-                               {'status': 'delivered', 'reads': delivered},
+                               {'status': 'completed', 'reads': same_turn_reads.outcomes(results)},
                                capability_retention.marker(results.get('requested_read')))
 
     def screen(self):

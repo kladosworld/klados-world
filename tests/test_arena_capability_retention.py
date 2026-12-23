@@ -173,7 +173,7 @@ def test_scheduler_delivers_in_the_same_turn_then_retains_without_further_infere
         rows = case.conn.execute('''SELECT tick,private FROM society_turns
             WHERE agent_id=%s ORDER BY tick''', (captures[0]['you']['id'],)).fetchall()
         assert len(rows) == 3
-        assert rows[0]['private']['same_session_read'] == {'status': 'delivered', 'reads': ['requested_read']}
+        assert rows[0]['private']['same_session_read'] == {'status': 'completed', 'reads': {'read': 'delivered'}}
         assert rows[0]['private']['capability_read_delivered']['name'] == 'artifact_create'
         assert 'capability_read_outcome' not in rows[1]['private']  # nothing left for the next turn
         assert 'capability_read_outcome' not in rows[2]['private']

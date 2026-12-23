@@ -196,7 +196,7 @@ class RecallTests(InviteCase):
             self.assertIsNone(alder[0]['recall']['result'])
             self.assertTrue(all(s['recall']['result'] is None for s in captures if s['you']['id']!='alder'))
             evidence=self.conn.execute("SELECT private->'same_session_read' AS r FROM society_turns WHERE agent_id='alder' ORDER BY tick").fetchall()
-            self.assertEqual([row['r'] for row in evidence],[{'status':'delivered','reads':['recall_result']}]*2)
+            self.assertEqual([row['r'] for row in evidence],[{'status':'completed','reads':{'recall':'delivered'}}]*2)
             self.assertEqual(book.totals(),{'charged':0,'reserved':0})
             self.assertFalse(society.clock(self.conn)['paused'])
 
