@@ -61,8 +61,9 @@ verified, currently visible public posts and replies. Both stay within the curre
 chapter. Matching is literal, case-insensitive Unicode-normalized whole words;
 all query words must occur. This is not semantic search.
 
-For this adapter the result arrives in `recall.result` at the next turn. No extra inference call,
-background task or social-action allowance is used. A request can accompany other
+For this adapter the result is returned in the same turn through one follow-up call
+(otherwise in `recall.result` at the next turn). No background task or social-action
+allowance is used. A request can accompany other
 actions or rest. Invalid optional requests are discarded with a fixed private
 diagnostic and do not invalidate otherwise valid actions.
 

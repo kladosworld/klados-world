@@ -71,7 +71,7 @@ def turn(conn, context, agent_id, tick, now):
     context['world']['square_limit'] = {'threads': 12, 'replies_per_thread': 2, 'complete': False}
     from arena import world_recall
     context['recall'] = {
-        'available': True, 'delivery': 'next_turn', 'scopes': ['memory', 'world'],
+        'available': True, 'delivery': 'same_turn', 'scopes': ['memory', 'world'],
         'query_max_characters': 120, 'query_max_words': 12,
         'result_limit': world_recall.RESULT_LIMIT, 'text_budget': world_recall.TEXT_BUDGET,
         'result': world_recall.context(conn, agent_id, tick),

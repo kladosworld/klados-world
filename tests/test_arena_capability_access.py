@@ -387,16 +387,18 @@ class CapabilityAccessTests(InviteCase):
         self.assertEqual(self.conn.execute("SELECT status FROM society_turns WHERE agent_id='alder' AND tick=2").fetchone()['status'],'claimed')
 
 
-    def test_actual_four_founder_scheduler_delivers_optional_help_without_extra_inference(self):
+    def test_actual_four_founder_scheduler_delivers_optional_help_in_the_same_turn_with_one_follow_up(self):
         from arena import scheduler, worker
         from arena.mock_provider import MockProvider
         from tee_arena import gateway, ledger
         self.tick()
-        captures = []
+        captures, follow_ups = [], []
         class Observe(MockProvider):
             def complete(inner, request):
                 state = json.loads(request.messages[0]['content'].split('<klados_state>\n',1)[1].split('\n</klados_state>',1)[0])
                 captures.append(state)
+                if len(request.messages) > 1:
+                    follow_ups.append(json.loads(request.messages[-1]['content'].split('<klados_read_result>\n',1)[1].split('\n</klados_read_result>',1)[0]))
                 answer = {'actions':[], 'read':{'capability':'capability_help','body':{'name':'development'}}}
                 return gateway.ProviderResponse(text=json.dumps(answer),model=request.model,stop='end',input_tokens=0,output_tokens=0)
         with tempfile.TemporaryDirectory() as directory:
@@ -409,10 +411,14 @@ class CapabilityAccessTests(InviteCase):
                 result=scheduler.step(self.conn,self.policy,fake,None,self.now+timedelta(hours=hour,minutes=59))
                 self.assertEqual(result['turns'],4,result)
                 self.assertEqual(result['failed'],0)
-            self.assertEqual(len(captures),8)
+            # Each of the 8 turns requested a read: exactly one bounded follow-up each, never more.
+            self.assertEqual(len(captures),16)
+            self.assertEqual(len(follow_ups),8)
+            self.assertTrue(all(r['requested_read']['data']['name']=='development' for r in follow_ups))
             self.assertEqual({state['you']['id'] for state in captures},{'alder','birch','cedar','hazel'})
+            # A read requested in the final reply still arrives next turn, as before.
             delivered=[state['requested_read'] for state in captures if 'requested_read' in state]
-            self.assertEqual(len(delivered),4)
+            self.assertEqual(len(delivered),8)
             self.assertTrue(all(result['status']=='delivered' for result in delivered))
             self.assertTrue(all(result['data']['name']=='development' for result in delivered))
             self.assertEqual(book.totals(),{'charged':0,'reserved':0})

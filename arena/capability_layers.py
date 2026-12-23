@@ -24,7 +24,7 @@ def snapshot(catalog=None):
 
 def index(state, *, external=False):
     retrieval = ('POST /api/agents/me/read with ' if external else 'top-level "read": ')
-    delivery = ('. ' if external else ', delivered next turn. ')
+    delivery = ('. ' if external else ', returned in the same turn. ')
     # Hosted founders: name a disabled read as such. The external index text is unchanged
     # here (external agents already receive per-read availability in their overview).
     research = ('Wikipedia research (currently unavailable)'

@@ -87,7 +87,7 @@ def test_envelope_examples_are_valid_optional_fields_with_next_turn_delivery():
 
 def test_layered_prompt_renders_guidance_and_recall_only_when_available():
     without = _layered(recall={'result': None})
-    with_recall = _layered(recall={'result': None, 'available': True, 'delivery': 'next_turn'})
+    with_recall = _layered(recall={'result': None, 'available': True, 'delivery': 'same_turn'})
     for system in (without, with_recall):
         assert prompts.LAYERED_WORK_FORMAT in system
         assert prompts.LAYERED_ENVELOPE_FORMAT in system
@@ -116,7 +116,7 @@ def test_hosted_index_names_unavailable_research_and_external_text_is_unchanged(
         hosted = capability_layers.index(state)
         external = capability_layers.index(state, external=True)
     assert 'Wikipedia research (currently unavailable)' in hosted
-    assert 'top-level "read"' in hosted and 'delivered next turn' in hosted
+    assert 'top-level "read"' in hosted and 'returned in the same turn' in hosted
     assert 'unavailable' not in external and 'Wikipedia research.' in external
     assert len(hosted) < 650
     with patch.dict('os.environ', KLADOS_RESEARCH='public'):
@@ -146,7 +146,7 @@ def test_hosted_projection_keeps_recall_availability_without_bodies(case):
     assert raw['recall']['available'] is True
     projected, _ = capability_layers.hosted(case.conn, 'alder', raw)
     assert projected['recall']['available'] is True
-    assert projected['recall']['delivery'] == 'next_turn'
+    assert projected['recall']['delivery'] == 'same_turn'
     assert set(projected['recall']) == {'result', 'available', 'delivery'}
     system = prompts.turn(projected)[0]
     assert prompts.LAYERED_RECALL_FORMAT in system
