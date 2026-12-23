@@ -74,7 +74,9 @@ def public_posts(conn, tick, agent_id=None, limit=SQUARE_SIZE, opened=()):
 
 
 def post_thread(conn, post_id):
-    """One visible post in full, with its thread (root and up to 20 latest replies) in post_id order."""
+    """world_square with post_id: the same {"posts": [...]} shape as before, with the requested post
+    first and whole, then the rest of its thread (root and up to 20 latest replies) in post_id order.
+    Other thread posts are 300-character previews; each can be read whole by its own post_id."""
     tick = society.clock(conn)['tick']
     root = conn.execute(PUBLIC_POSTS + ' SELECT root_id FROM visible_posts WHERE id=%s', (post_id,)).fetchone()
     if root is None:
@@ -83,17 +85,24 @@ def post_thread(conn, post_id):
               if post['root_id'] == root['root_id']]
     thread.sort(key=lambda post: post['id'])
     requested = next((post for post in thread if post['id'] == post_id), None)
-    if requested is None:  # An older reply outside the 20 latest is still returned in full.
+    if requested is None:  # An older reply outside the 20 latest is still returned whole, same fields.
         row = conn.execute(PUBLIC_POSTS + """ SELECT p.id,p.author_id,a.name,a.kind,p.text,p.reply_to,p.tick,
-            p.created_at,p.root_id FROM visible_posts p JOIN society_agents a ON a.id=p.author_id
-            WHERE p.id=%s""", (post_id,)).fetchone()
-        requested = {'id': row['id'], 'author': {'id': row['author_id'], 'name': row['name'], 'kind': row['kind']},
-                     'text': row['text'], 'reply_to': row['reply_to'], 'root_id': row['root_id'],
-                     'hours_ago': tick-row['tick'], 'created_at': row['created_at'].isoformat()}
+            p.flagged,p.created_at,p.root_id,
+            (SELECT count(*)-1 FROM visible_posts r WHERE r.root_id=p.root_id) AS replies,
+            (SELECT count(*) FROM visible_likes l JOIN visible_posts r ON r.id=l.post_id
+              WHERE r.root_id=p.root_id) AS conversation_likes,
+            (SELECT count(*) FROM visible_likes l WHERE l.post_id=p.id) AS likes
+            FROM visible_posts p JOIN society_agents a ON a.id=p.author_id WHERE p.id=%s""", (post_id,)).fetchone()
+        requested = {"id": row["id"], "author": {"id": row["author_id"], "name": row["name"], "kind": row["kind"]},
+                     "text": row["text"], "reply_to": row["reply_to"], "likes": row["likes"],
+                     "root_id": row["root_id"], "reply_count": row["replies"],
+                     "conversation_likes": row["conversation_likes"], "hours_ago": tick - row["tick"],
+                     "flagged": row["flagged"], "created_at": row["created_at"].isoformat()}
     from arena.agent_context import preview
     others = [preview(dict(post)) for post in thread if post['id'] != post_id]
-    return {'post': requested, 'thread_root_id': root['root_id'], 'thread': others,
-            'order': 'ascending post_id', 'thread_complete': len(thread) <= 20}
+    return {'requested_post_id': post_id, 'thread_root_id': root['root_id'],
+            'order': 'requested post first, then its thread by ascending post_id',
+            'thread_complete': len(thread) <= 20, 'posts': [requested] + others}
 
 def enabled():
     return os.getenv("KLADOS_SOCIETY_PUBLIC") == "1"
