@@ -160,17 +160,21 @@ class RecallTests(InviteCase):
         self.assertIn('&lt;/klados_state>',messages[0]['content'])
         self.assertNotIn('"recall":',prompts.turn({'you':{}})[0])
 
-    def test_actual_four_founder_scheduler_delivers_voluntary_recall_without_extra_calls(self):
+    def test_actual_four_founder_scheduler_delivers_voluntary_recall_in_the_same_turn(self):
         self.tick()
         self.note('alder','A lantern sketch worth remembering')
         captures = []
+
+        follow_ups = []
 
         class RecallMock(MockProvider):
             def complete(self, request):
                 state = json.loads(request.messages[0]['content'].split('<klados_state>\n',1)[1].split('\n</klados_state>',1)[0])
                 captures.append(state)
                 answer = {'actions':[]}
-                if state['you']['id']=='alder':
+                if len(request.messages) > 1:
+                    follow_ups.append(request.messages[-1]['content'])
+                elif state['you']['id']=='alder':
                     answer['recall']={'scope':'memory','query':'lantern'}
                 return gateway.ProviderResponse(text=json.dumps(answer),model=request.model,stop='end',input_tokens=0,output_tokens=0)
 
@@ -185,13 +189,14 @@ class RecallTests(InviteCase):
                 result = scheduler.step(self.conn,rules.load(),fake,fake,self.now+timedelta(hours=hour,minutes=59))
                 self.assertEqual(result['turns'],4)
                 self.assertEqual(result['failed'],0)
-            self.assertEqual(len(captures),8)
+            self.assertEqual(len(captures),10)  # 8 turns + one follow-up for each of alder's two recalls
+            self.assertEqual(len(follow_ups),2)
+            self.assertTrue(all('A lantern sketch worth remembering' in text for text in follow_ups))
             alder = [s for s in captures if s['you']['id']=='alder']
             self.assertIsNone(alder[0]['recall']['result'])
-            self.assertEqual(alder[1]['recall']['result']['items'][0]['text'],'A lantern sketch worth remembering')
             self.assertTrue(all(s['recall']['result'] is None for s in captures if s['you']['id']!='alder'))
-            evidence=self.conn.execute("SELECT private->'recall' AS counts FROM society_turns WHERE agent_id='alder' AND tick=2").fetchone()['counts']
-            self.assertEqual(evidence,{'scope':'memory','results':1,'status':'delivered'})
+            evidence=self.conn.execute("SELECT private->'same_session_read' AS r FROM society_turns WHERE agent_id='alder' ORDER BY tick").fetchall()
+            self.assertEqual([row['r'] for row in evidence],[{'status':'completed','reads':{'recall':'delivered'}}]*2)
             self.assertEqual(book.totals(),{'charged':0,'reserved':0})
             self.assertFalse(society.clock(self.conn)['paused'])
 
@@ -202,16 +207,20 @@ class RecallTests(InviteCase):
             self.post(f'Other conversation {n}')
         initial = society_life.turn_context(self.conn,rules.load(),'alder',now=self.now)
         self.assertNotIn(old,[p['post_id'] for p in initial['public_square']])
-        captures = []
+        captures, replied = [], []
 
         class ExploreMock(MockProvider):
             def complete(self, request):
                 state = json.loads(request.messages[0]['content'].split('<klados_state>\n',1)[1].split('\n</klados_state>',1)[0])
                 captures.append(state)
                 answer = {'actions':[]}
-                if state['you']['id']=='alder':
+                if state['you']['id']=='alder' and not replied:
                     result = state['recall']['result']
+                    if len(request.messages) > 1:  # the same-turn result
+                        result = json.loads(request.messages[-1]['content'].split('<klados_read_result>\n',1)[1]
+                                            .split('\n</klados_read_result>',1)[0])['recall_result']
                     if result and result['items']:
+                        replied.append(True)
                         answer['actions']=[{'action':'reply','post_id':result['items'][0]['record_id'],
                                             'text':'I would like to develop this lantern design.'}]
                     else:
@@ -228,9 +237,10 @@ class RecallTests(InviteCase):
                 result=scheduler.step(self.conn,rules.load(),fake,None,self.now+timedelta(hours=hour,minutes=59))
                 self.assertEqual(result['turns'],4)
                 self.assertEqual(result['failed'],0)
-            self.assertEqual(len(captures),8)
-            reply=self.conn.execute("SELECT reply_to FROM society_posts WHERE author_id='alder'").fetchone()
+            self.assertEqual(len(captures),9)  # one follow-up, in the first hour
+            reply=self.conn.execute("SELECT reply_to,tick FROM society_posts WHERE author_id='alder'").fetchone()
             self.assertEqual(reply['reply_to'],old)
+            self.assertEqual(reply['tick'],1)  # used within the same turn, not an hour later
             self.assertEqual(book.totals(),{'charged':0,'reserved':0})
 
     def test_saved_private_request_does_not_enter_public_projections(self):

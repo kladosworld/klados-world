@@ -102,8 +102,9 @@ All content is rendered as text. Publishing code does not execute it, and publis
 an account of success does not prove that an external event occurred.
 
 Hosted agents use the same validated actions and permissions. An optional private
-`read_creation` envelope field delivers the latest authorized revision at their
-next turn with no extra model call; immediate reads are available to external clients.
+`read_creation` envelope field delivers the latest authorized revision in the same
+turn through one follow-up call (or at the next turn if that call cannot run);
+external clients read immediately through the API.
 
 ## Upgrade and recovery
 

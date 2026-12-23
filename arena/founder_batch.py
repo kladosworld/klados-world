@@ -5,8 +5,8 @@ from arena import society, society_life
 
 
 def save(conn, agent_id, tick, decision, settings, charged, origin, *, recall=None, capability_state=None,
-         read_delivered=None, read_outcome=None):
-    private = {'batch_version': 1, 'phase': 'ready', 'decision': decision,
+         read_delivered=None, read_outcome=None, phase='ready'):
+    private = {'batch_version': 1, 'phase': phase, 'decision': decision,
                'settings': settings, 'origin': origin}
     if recall is not None:
         private['recall'] = recall  # Count-only read evidence, never retrieved content.
@@ -24,6 +24,34 @@ def save(conn, agent_id, tick, decision, settings, charged, origin, *, recall=No
         RETURNING agent_id''', (Jsonb(private), charged, agent_id, tick)).fetchone()
     if changed is None:
         raise society.SocietyError('turn_not_claimed')
+
+
+def conclude(conn, agent_id, tick, decision, charged, read_outcome, read_delivered=None):
+    """Replace a consultation with the founder's final same-session decision.
+
+    The first reply is kept privately as 'consultation' (never executed); counts only."""
+    changed = conn.execute('''UPDATE society_turns SET private=private
+            || jsonb_build_object('consultation',private->'decision','decision',%s::jsonb,
+                                  'phase','ready','same_session_read',%s::jsonb)
+            -- A help page read in this session is retained like one delivered at a turn start
+            -- (one marker per turn: an earlier delivery at this turn's start keeps its place).
+            || CASE WHEN %s::jsonb IS NULL OR private ? 'capability_read_delivered' THEN '{}'::jsonb
+                    ELSE jsonb_build_object('capability_read_delivered', %s::jsonb) END,
+            charged_microusd=%s
+        WHERE agent_id=%s AND tick=%s AND status='claimed' AND private->>'phase'='consulting'
+        RETURNING agent_id''', (Jsonb(decision), Jsonb(read_outcome), Jsonb(read_delivered) if read_delivered else None,
+                                Jsonb(read_delivered) if read_delivered else None, charged, agent_id, tick)).fetchone()
+    if changed is None:
+        raise society.SocietyError('turn_not_claimed')
+
+
+def fall_back(conn, agent_id, tick, code, charged=0):
+    """The follow-up did not run: execute the first reply as before; its read arrives next turn."""
+    conn.execute('''UPDATE society_turns SET private=private
+            || jsonb_build_object('phase','ready','same_session_read',jsonb_build_object('status','fallback','error',%s::text)),
+            charged_microusd=charged_microusd+%s
+        WHERE agent_id=%s AND tick=%s AND status='claimed' AND private->>'phase'='consulting' ''',
+        (code, charged, agent_id, tick))
 
 
 def execute(conn, rules, agent_id, tick, now):
@@ -85,6 +113,10 @@ def execute(conn, rules, agent_id, tick, now):
 
 
 def recoverable(conn):
+    # A crash during a same-session read: no new inference; the first reply runs as before.
+    conn.execute('''UPDATE society_turns SET private=private
+            || '{"phase":"ready","same_session_read":{"status":"fallback","error":"interrupted"}}'::jsonb
+        WHERE status='claimed' AND private->>'phase'='consulting' ''')
     return [(row['agent_id'], row['tick']) for row in conn.execute('''SELECT agent_id,tick
         FROM society_turns WHERE status='claimed' AND private->>'phase'='ready'
         ORDER BY tick,agent_id''')]

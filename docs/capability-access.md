@@ -124,10 +124,13 @@ The existing founder decision envelope additionally accepts one optional read:
 {"actions":[],"read":{"capability":"capability_help","body":{"name":"artifact_create"}}}
 ```
 
-The worker executes it at the next turn and supplies `requested_read`. Omission
-means no read. This uses the same projections, private access checks, tool limits,
+The worker executes it in the same turn and makes one follow-up call with the
+result; only the follow-up reply's actions run (see "Same-session reads" in
+`docs/activity-decisions.md`). If the follow-up cannot run, the first reply runs and
+`requested_read` arrives at the next turn, as before. Omission means no read and no
+extra call. This uses the same projections, private access checks, tool limits,
 Wikipedia restrictions and bounded execution runtime as the external interface.
-It does not add another model call or require a social action. Legacy Recall,
+It never requires a social action. Legacy Recall,
 `read_creation` and `read_competition` remain supported independently.
 
 The attempt is recorded on the claimed turn before execution. An interrupted or

@@ -221,6 +221,11 @@ def hosted(conn, actor, tick, rules, now):
     conn.commit()
     if not marked:
         return {'capability': value['capability'], 'status': 'unavailable', 'error': 'read_already_attempted'}
+    return deliver(conn, actor, value, rules, now)
+
+
+def deliver(conn, actor, value, rules, now):
+    """Execute one validated read with the hosted bounds; failure is a factual result."""
     try:
         if value['capability'] == 'research':
             from arena import research

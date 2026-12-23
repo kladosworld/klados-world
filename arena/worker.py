@@ -231,11 +231,17 @@ class Worker:
         if settings is not None:
             counts = ({'scope':recalled['request']['scope'], 'results':len(recalled['items']),
                        'status':recalled['status']} if recalled is not None else None)
+            from arena import same_turn_reads
+            consulting = same_turn_reads.requested(decision)
             founder_batch.save(self.conn, agent_id, tick, decision, settings, result.charged_microusd, origin,
                                recall=counts, capability_state=capability_state,
                                read_delivered=capability_retention.marker(requested),
-                               read_outcome=capability_reads.outcome(requested))
+                               read_outcome=capability_reads.outcome(requested),
+                               phase='consulting' if consulting else 'ready')
             self.conn.commit()  # Durable decision; a restart never needs to ask the model again.
+            if consulting:
+                self._same_session_read(agent_id, tick, system, messages, result, decision, settings)
+                self.conn.commit()
             outcome = founder_batch.execute(self.conn, self.rules, agent_id, tick, self.now())
             self.conn.commit()
             return outcome
@@ -247,6 +253,38 @@ class Worker:
         if "post_id" in outcome and getattr(self, "_screening", True) and self.screen() == "stop":
             return "stop"
         return "done"
+
+    def _same_session_read(self, agent_id, tick, system, messages, first, decision, settings):
+        """At most one follow-up call with the requested read; otherwise the first reply runs."""
+        from arena import same_turn_reads
+        if society.clock(self.conn)['paused'] or paid_control.killed():
+            founder_batch.fall_back(self.conn, agent_id, tick, 'paused')
+            return
+        try:
+            results = same_turn_reads.deliver(self.conn, agent_id, decision, self.rules, self.now())
+            self.conn.commit()
+        except Exception:
+            self.conn.rollback()
+            founder_batch.fall_back(self.conn, agent_id, tick, 'read_unavailable')
+            return
+        try:
+            second = self.call(system, same_turn_reads.messages(messages, first.text, results),
+                               f"klados.turn.{agent_id}.{tick}{same_turn_reads.FOLLOW_UP_SUFFIX}",
+                               max_output_tokens=BATCH_OUTPUT_TOKENS)
+        except gateway_module.GatewayError as error:
+            code = _financial_code(error) if error.category in FINANCIAL_REST else 'call_' + error.category
+            founder_batch.fall_back(self.conn, agent_id, tick, code, error.charged_microusd or 0)
+            return
+        try:
+            final = decisions.parse_batch(second.text, settings['values']['max_actions'])
+        except decisions.DecisionError as error:
+            founder_batch.fall_back(self.conn, agent_id, tick, 'reply_' + error.code, second.charged_microusd)
+            return
+        from arena import capability_retention
+        founder_batch.conclude(self.conn, agent_id, tick, final,
+                               first.charged_microusd + second.charged_microusd,
+                               {'status': 'completed', 'reads': same_turn_reads.outcomes(results)},
+                               capability_retention.marker(results.get('requested_read')))
 
     def screen(self):
         """Review bounded mandatory/optional queues. Never pauses the society.

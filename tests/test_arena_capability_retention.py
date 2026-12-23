@@ -133,18 +133,20 @@ def test_retained_entries_contain_no_actor_or_world_state(case):
         assert private not in rendered
 
 
-def test_scheduler_delivers_then_retains_without_extra_inference(case):
+def test_scheduler_delivers_in_the_same_turn_then_retains_without_further_inference(case):
     from arena import scheduler, worker
     from arena.mock_provider import MockProvider
     from tee_arena import gateway, ledger
     case.tick()
-    captures = []
+    captures, follow_ups = [], []
 
     class Observe(MockProvider):
         def complete(inner, request):
             state = json.loads(request.messages[0]['content'].split('<klados_state>\n', 1)[1]
                                .split('\n</klados_state>', 1)[0])
             captures.append(state)
+            if len(request.messages) > 1:  # the one same-session follow-up
+                follow_ups.append(request.messages[-1]['content'])
             first = sum(1 for seen in captures if seen['you']['id'] == state['you']['id']) == 1
             answer = {'actions': []}
             if first:
@@ -160,23 +162,20 @@ def test_scheduler_delivers_then_retains_without_extra_inference(case):
         for hour in (0, 1, 2):
             result = scheduler.step(case.conn, case.policy, fake, None, case.now + timedelta(hours=hour, minutes=59))
             assert result['turns'] == 4 and result['failed'] == 0, result
-        assert len(captures) == 12  # one inference per founder turn, nothing added
-        by_hour = [captures[0:4], captures[4:8], captures[8:12]]
+        # One follow-up for each first-hour read, none afterwards.
+        assert len(captures) == 16 and len(follow_ups) == 4
+        assert all('artifact_create' in text for text in follow_ups)
+        by_hour = [captures[0:8], captures[8:12], captures[12:16]]
         assert not any('retained_contracts' in state or 'requested_read' in state for state in by_hour[0])
-        for state in by_hour[1]:
-            assert state['requested_read']['data']['name'] == 'artifact_create'
-            assert 'retained_contracts' not in state  # same page is not repeated
-        for state in by_hour[2]:
+        for state in by_hour[1] + by_hour[2]:  # used in the same turn, then retained
             assert 'requested_read' not in state
             assert [entry['name'] for entry in state['retained_contracts']['entries']] == ['artifact_create']
         rows = case.conn.execute('''SELECT tick,private FROM society_turns
             WHERE agent_id=%s ORDER BY tick''', (captures[0]['you']['id'],)).fetchall()
         assert len(rows) == 3
-        assert 'capability_read_outcome' not in rows[0]['private']  # nothing requested earlier
-        assert rows[1]['private']['capability_read_attempted'] is True
-        assert rows[1]['private']['capability_read_outcome'] == {
-            'version': 1, 'status': 'delivered', 'capability': 'capability_help'}
+        assert rows[0]['private']['same_session_read'] == {'status': 'completed', 'reads': {'read': 'delivered'}}
+        assert rows[0]['private']['capability_read_delivered']['name'] == 'artifact_create'
+        assert 'capability_read_outcome' not in rows[1]['private']  # nothing left for the next turn
         assert 'capability_read_outcome' not in rows[2]['private']
-        assert 'artifact_create' not in json.dumps(rows[1]['private']['capability_read_outcome'])
         assert book.totals() == {'charged': 0, 'reserved': 0}
         assert not society.clock(case.conn)['paused']
