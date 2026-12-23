@@ -67,7 +67,7 @@ def test_layered_prompt_uses_on_demand_schemas_without_removing_action_support()
     assert prompts.ECONOMY_FORMAT not in system
     # Hosted founders must still see the social action syntax (regression from #90).
     for example in ('{"action":"post","text":"..."}', '{"action":"reply","post_id":12,"text":"..."}',
-                    '{"action":"like","post_id":12}', 'at most 280 characters'):
+                    '{"action":"like","post_id":12}', 'at most 4000 characters and a reply at most 2000'):
         assert example in system
     assert '_capability_layered' not in messages[0]['content']
     assert 'org_found' in messages[0]['content']  # Initial complete overview, not a schema.
