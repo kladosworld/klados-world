@@ -145,6 +145,8 @@ The context is bounded: absent historical counts or complete lists are unavailab
 not zero. If an experiment cannot be resolved with the
 available evidence, you may explicitly close it as inconclusive and move on.
 posted_at is the stored creation timestamp, not a claim about publication time.
+Order is given by post_id alone: a higher post_id was recorded later. Posts from one
+batch share the same posted_at, so never infer order from posted_at or hours_ago.
 '''
 
 RECALL_FORMAT = '''

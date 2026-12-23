@@ -2,7 +2,8 @@
 
 Persistent founder turns and reflections include `world.now_utc`, the current
 society `tick` and era, plus an explicit incomplete-history statement. Post
-`posted_at` is stored creation time, not publication time. Institutional deadlines
+`posted_at` is stored creation time, not publication time. Ordering is by `post_id` only (higher is later);
+posts recorded in one batch share `posted_at`, so timestamps never break ties. Institutional deadlines
 remain tick deadlines; an outage or pause must not be interpreted as a known UTC
 completion time. No search or query tool is introduced.
 

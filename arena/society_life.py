@@ -185,6 +185,9 @@ def apply_action(conn, rules, agent_id, tick, decision, now, *, action_key, post
             "artifact_reference_unavailable": "artifact_reference_unavailable",
             "artifact_already_submitted": "artifact_already_submitted",
         }.get(str(error), "action_refused")
+        from arena import competitions
+        if str(error) in competitions.CODES:
+            code = str(error)  # Specific public competition refusal (P2).
         outcome = {"action": "rest", "error": code, "wanted": decision["action"]}
         if rules.persistent and code == 'duplicate_post':
             feedback = spam_control.record_duplicate(conn, rules, agent_id, tick, decision['text'], now,
@@ -365,6 +368,8 @@ def turn_context(conn, rules, agent_id, *, now=None):
             if record['outcomes'] is not None:
                 shown['outcomes'] = record['outcomes']
     context["rules"]["persistent_agents"] = rules.persistent
+    if rules.persistent:
+        context["rules"]["post_order"] = founder_context.ORDER  # P3: one documented ordering key.
     if rules.activity_limits is not None:
         context["rules"]["activity_limits_per_hour"] = dict(rules.activity_limits)
     if rules.persistent:

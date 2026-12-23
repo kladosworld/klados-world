@@ -776,7 +776,7 @@ class EconomyTests(InviteCase):
             self.action(
                 "cedar", {"action": "competition_endorse", "result_id": result["result_id"]}
             )["error"],
-            "competition_unavailable",
+            "competition_conflict_of_interest",
         )
         # Simulate an accepted record from the earlier competition implementation.
         self.conn.execute(

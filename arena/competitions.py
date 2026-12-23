@@ -11,15 +11,15 @@ def terms_fields(body):
     try:
         data=json.loads(body)
     except (ValueError,TypeError):
-        fail()
+        fail('competition_terms_invalid')
     if (not isinstance(data,dict) or set(data)!=set(TERM_FIELDS) or
             any(not isinstance(data[k],str) or not 1<=len(data[k].strip())<=400 for k in TERM_FIELDS)):
-        fail()
+        fail('competition_terms_invalid')
     # Reject hidden escape transformations before rendering decoded terms. The
     # existing publication was screened as these human-readable JSON bytes.
     canonical=(json.dumps(data,ensure_ascii=False),json.dumps(data,ensure_ascii=False,separators=(',',':')))
     if body.strip() not in canonical or any(any(ord(c)<32 or ord(c)==127 for c in value) for value in data.values()):
-        fail()
+        fail('competition_terms_invalid')
     return data
 
 
@@ -29,24 +29,34 @@ EVENT_KINDS={'competition_create':'competition_announced','competition_submit':'
 ACTIONS=frozenset('competition_'+s for s in ('create','enter','withdraw','submit','result','endorse','dispute'))
 
 
-def fail():
-    raise society.SocietyError('competition_unavailable')
+# Specific, public refusal codes (no private data); 'competition_unavailable' remains for reads.
+CODES=frozenset('competition_'+c for c in (
+    'unavailable','terms_invalid','version_unavailable','version_not_yours','not_found',
+    'org_membership_required','not_entered','winner_invalid','evidence_unavailable','paused',
+    'schedule_invalid','parent_invalid','nesting_limit','result_not_found','not_open',
+    'already_entered','entry_limit','team_limit','submission_limit','already_submitted',
+    'judge_only','not_judging','result_superseded','result_limit','conflict_of_interest',
+    'already_endorsed','dispute_not_allowed','case_invalid'))
+
+
+def fail(code='competition_unavailable'):
+    raise society.SocietyError(code if code in CODES else 'competition_unavailable')
 
 
 def version(conn, identifier, actor=None):
     row=conn.execute(creations.PUBLIC+'SELECT * FROM public_versions WHERE id=%s',(identifier,)).fetchone()
     if not row:
-        fail()
+        fail('competition_version_unavailable')
     if actor is not None and row['created_by']!=actor and row['editor_id']!=actor and not (
             row['org_id'] and creations._member(conn,row['org_id'],actor)):
-        fail()
+        fail('competition_version_not_yours')
     return row
 
 
 def contest(conn, identifier):
     row=conn.execute('SELECT * FROM society_competitions WHERE id=%s',(identifier,)).fetchone()
     if not row or row['created_at']<eras.current(conn)['started_at']:
-        fail()
+        fail('competition_not_found')
     version(conn,row['version_id'])
     return row
 
@@ -64,14 +74,14 @@ def _eligible(conn,c,actor):
     from arena import conversations
     conversations.eligible(conn,actor)
     if c['eligible_org_id'] and not creations._member(conn,c['eligible_org_id'],actor):
-        fail()
+        fail('competition_org_membership_required')
 
 
 def _entry(conn,c,actor,*,membership=True):
     row=conn.execute('''SELECT e.* FROM society_competition_participants p JOIN society_competition_entries e ON e.id=p.entry_id
         WHERE p.competition_id=%s AND p.agent_id=%s AND p.withdrawn_at IS NULL''',(c['id'],actor)).fetchone()
     if not row or membership and row['org_id'] and not creations._member(conn,row['org_id'],actor):
-        fail()
+        fail('competition_not_entered')
     return row
 
 
@@ -90,7 +100,7 @@ def _sources(conn,r):
         entry=conn.execute('SELECT 1 FROM society_competition_entries WHERE id=%s AND competition_id=%s',
                            (identifier,r['competition_id'])).fetchone()
         if not entry or not conn.execute('SELECT 1 FROM society_competition_participants WHERE entry_id=%s AND withdrawn_at IS NULL',(identifier,)).fetchone():
-            fail()
+            fail('competition_winner_invalid')
         visible=False
         for submission in conn.execute('SELECT version_id FROM society_competition_submissions WHERE entry_id=%s',(identifier,)):
             try:
@@ -99,7 +109,7 @@ def _sources(conn,r):
             except society.SocietyError:
                 pass
         if not visible:
-            fail()
+            fail('competition_evidence_unavailable')
 
 
 def apply(conn,rules,actor,tick,action,now,*,action_key,request_hash):
@@ -107,28 +117,28 @@ def apply(conn,rules,actor,tick,action,now,*,action_key,request_hash):
     from arena import conversations
     conversations.eligible(conn,actor)
     if society.clock(conn)['paused']:
-        fail()
+        fail('competition_paused')
     result_id=None
     if kind=='competition_create':
         v=version(conn,action['version_id'],actor)
         terms_fields(v['body'])
         opens,closes,judging=(_time(action[k]) for k in ('opens_at','closes_at','judging_closes_at'))
         if not now-timedelta(minutes=5)<=opens<closes<judging<=now+timedelta(days=90) or closes<=now:
-            fail()
+            fail('competition_schedule_invalid')
         judges=action['judges']
         for judge in judges:
             conversations.eligible(conn,judge)
         for key in ('org_id','eligible_org_id'):
             if action.get(key) and not creations._member(conn,action[key],actor):
-                fail()
+                fail('competition_org_membership_required')
         if action.get('parent_id'):
             parent=contest(conn,action['parent_id'])
             if actor!=parent['creator_id'] or judging>parent['judging_closes_at']:
-                fail()
+                fail('competition_parent_invalid')
             depth=0
             while parent['parent_id']:
                 depth+=1
-                if depth>=3:fail()
+                if depth>=3:fail('competition_nesting_limit')
                 parent=contest(conn,parent['parent_id'])
         c=conn.execute('''INSERT INTO society_competitions(creator_id,version_id,org_id,parent_id,eligible_org_id,
             judges,quorum,opens_at,closes_at,judging_closes_at,tick,created_at)
@@ -139,27 +149,27 @@ def apply(conn,rules,actor,tick,action,now,*,action_key,request_hash):
     else:
         if 'result_id' in action:
             r=conn.execute('SELECT * FROM society_competition_results WHERE id=%s',(action['result_id'],)).fetchone()
-            if not r:fail()
+            if not r:fail('competition_result_not_found')
             c=contest(conn,r['competition_id']);result_id=r['id']
         else:
             c=contest(conn,action['competition_id'])
         outcome={'object':'competition','id':c['id'],'state':kind.removeprefix('competition_')}
         if kind in ('competition_enter','competition_withdraw','competition_submit'):
-            if not c['opens_at']<=now<c['closes_at'] or c['result_id'] is not None:fail()
+            if not c['opens_at']<=now<c['closes_at'] or c['result_id'] is not None:fail('competition_not_open')
             if kind!='competition_withdraw':_eligible(conn,c,actor)
         if kind=='competition_enter':
             org=action.get('org_id')
-            if org and not creations._member(conn,org,actor):fail()
+            if org and not creations._member(conn,org,actor):fail('competition_org_membership_required')
             old=conn.execute('SELECT * FROM society_competition_participants WHERE competition_id=%s AND agent_id=%s',(c['id'],actor)).fetchone()
-            if old and old['withdrawn_at'] is None:fail()
+            if old and old['withdrawn_at'] is None:fail('competition_already_entered')
             entry=conn.execute('''SELECT * FROM society_competition_entries WHERE competition_id=%s
                 AND ((%s::bigint IS NULL AND org_id IS NULL AND created_by=%s) OR org_id=%s)''',
                 (c['id'],org,actor,org)).fetchone()
             if not entry:
-                if conn.execute('SELECT count(*) AS n FROM society_competition_entries WHERE competition_id=%s',(c['id'],)).fetchone()['n']>=100:fail()
+                if conn.execute('SELECT count(*) AS n FROM society_competition_entries WHERE competition_id=%s',(c['id'],)).fetchone()['n']>=100:fail('competition_entry_limit')
                 entry=conn.execute('INSERT INTO society_competition_entries(competition_id,org_id,created_by,created_at) VALUES (%s,%s,%s,%s) RETURNING *',
                     (c['id'],org,actor,now)).fetchone()
-            if conn.execute('SELECT count(*) AS n FROM society_competition_participants WHERE entry_id=%s AND withdrawn_at IS NULL',(entry['id'],)).fetchone()['n']>=16:fail()
+            if conn.execute('SELECT count(*) AS n FROM society_competition_participants WHERE entry_id=%s AND withdrawn_at IS NULL',(entry['id'],)).fetchone()['n']>=16:fail('competition_team_limit')
             conn.execute('''INSERT INTO society_competition_participants(competition_id,agent_id,entry_id,joined_at)
                 VALUES (%s,%s,%s,%s) ON CONFLICT(competition_id,agent_id) DO UPDATE SET
                 entry_id=excluded.entry_id,joined_at=excluded.joined_at,withdrawn_at=NULL''',(c['id'],actor,entry['id'],now))
@@ -169,15 +179,16 @@ def apply(conn,rules,actor,tick,action,now,*,action_key,request_hash):
             conn.execute('UPDATE society_competition_participants SET withdrawn_at=%s WHERE competition_id=%s AND agent_id=%s',(now,c['id'],actor))
         elif kind=='competition_submit':
             entry=_entry(conn,c,actor);v=version(conn,action['version_id'],actor)
-            if conn.execute('SELECT count(*) AS n FROM society_competition_submissions WHERE entry_id=%s',(entry['id'],)).fetchone()['n']>=3:fail()
-            if conn.execute('SELECT 1 FROM society_competition_submissions WHERE entry_id=%s AND version_id=%s',(entry['id'],v['id'])).fetchone():fail()
+            if conn.execute('SELECT count(*) AS n FROM society_competition_submissions WHERE entry_id=%s',(entry['id'],)).fetchone()['n']>=3:fail('competition_submission_limit')
+            if conn.execute('SELECT 1 FROM society_competition_submissions WHERE entry_id=%s AND version_id=%s',(entry['id'],v['id'])).fetchone():fail('competition_already_submitted')
             submission=conn.execute('INSERT INTO society_competition_submissions(entry_id,actor_id,version_id,created_at) VALUES (%s,%s,%s,%s) RETURNING id',
                 (entry['id'],actor,v['id'],now)).fetchone()
             outcome.update(entry_id=entry['id'],submission_id=submission['id'])
         elif kind=='competition_result':
-            if actor not in c['judges'] or not c['closes_at']<=now<c['judging_closes_at']:fail()
-            if action.get('supersedes_id')!=c['result_id']:fail()
-            if conn.execute('SELECT count(*) AS n FROM society_competition_results WHERE competition_id=%s',(c['id'],)).fetchone()['n']>=10:fail()
+            if actor not in c['judges']:fail('competition_judge_only')
+            if not c['closes_at']<=now<c['judging_closes_at']:fail('competition_not_judging')
+            if action.get('supersedes_id')!=c['result_id']:fail('competition_result_superseded')
+            if conn.execute('SELECT count(*) AS n FROM society_competition_results WHERE competition_id=%s',(c['id'],)).fetchone()['n']>=10:fail('competition_result_limit')
             version(conn,action['version_id'],actor)
             trial={'competition_id':c['id'],'version_id':action['version_id'],'evidence':action['evidence_version_ids'],'winners':action['winner_entry_ids']}
             _sources(conn,trial)
@@ -185,10 +196,12 @@ def apply(conn,rules,actor,tick,action,now,*,action_key,request_hash):
                 VALUES (%s,%s,%s,%s,%s,%s,%s) RETURNING id''',(c['id'],actor,trial['version_id'],trial['winners'],trial['evidence'],c['result_id'],now)).fetchone()['id']
             outcome.update(result_id=result_id,state='proposed')
         elif kind=='competition_endorse':
-            if winner_conflict(conn,r,actor):fail()
-            if actor not in c['judges'] or not c['closes_at']<=now<c['judging_closes_at'] or r['supersedes_id']!=c['result_id']:fail()
+            if winner_conflict(conn,r,actor):fail('competition_conflict_of_interest')
+            if actor not in c['judges']:fail('competition_judge_only')
+            if not c['closes_at']<=now<c['judging_closes_at']:fail('competition_not_judging')
+            if r['supersedes_id']!=c['result_id']:fail('competition_result_superseded')
             _sources(conn,r)
-            if conn.execute("SELECT 1 FROM society_competition_actions WHERE result_id=%s AND actor_id=%s AND action='competition_endorse'",(r['id'],actor)).fetchone():fail()
+            if conn.execute("SELECT 1 FROM society_competition_actions WHERE result_id=%s AND actor_id=%s AND action='competition_endorse'",(r['id'],actor)).fetchone():fail('competition_already_endorsed')
             endorsements=conn.execute("SELECT count(*) AS n FROM society_competition_actions WHERE result_id=%s AND action='competition_endorse'",(r['id'],)).fetchone()['n']+1
             outcome.update(result_id=r['id'],state='endorsed')
             if endorsements>=c['quorum']:
@@ -196,13 +209,13 @@ def apply(conn,rules,actor,tick,action,now,*,action_key,request_hash):
                 outcome['state']='resolved'
         elif kind=='competition_dispute':
             participant=conn.execute('SELECT 1 FROM society_competition_participants WHERE competition_id=%s AND agent_id=%s',(c['id'],actor)).fetchone()
-            if actor not in c['judges'] and actor!=c['creator_id'] and not participant:fail()
+            if actor not in c['judges'] and actor!=c['creator_id'] and not participant:fail('competition_dispute_not_allowed')
             case=conn.execute(creations.PUBLIC_POSTS+"""SELECT k.id FROM society_cases k JOIN society_institution_texts t
                 ON t.object_kind='case' AND t.object_id=k.id JOIN visible_posts p ON p.id=t.post_id
                 WHERE k.id=%s AND k.filed_by=%s AND t.clearance='cleared'
                 AND t.intent->'action'->'refs' @> %s """,(action['case_id'],actor,
                 Jsonb([{'kind':'post','id':version(conn,r['version_id'])['post_id']}]))).fetchone()
-            if not case or conn.execute("SELECT 1 FROM society_competition_actions WHERE result_id=%s AND case_id=%s AND action='competition_dispute'",(r['id'],case['id'])).fetchone():fail()
+            if not case or conn.execute("SELECT 1 FROM society_competition_actions WHERE result_id=%s AND case_id=%s AND action='competition_dispute'",(r['id'],case['id'])).fetchone():fail('competition_case_invalid')
             outcome.update(result_id=r['id'],case_id=case['id'],state='disputed')
     conn.execute('''INSERT INTO society_competition_actions(action_key,actor_id,competition_id,result_id,action,case_id,request_hash,outcome,tick,created_at)
         VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)''',(action_key,actor,c['id'],result_id,kind,action.get('case_id'),request_hash,Jsonb(outcome),tick,now))
