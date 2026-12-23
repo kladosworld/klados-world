@@ -26,16 +26,21 @@ def save(conn, agent_id, tick, decision, settings, charged, origin, *, recall=No
         raise society.SocietyError('turn_not_claimed')
 
 
-def conclude(conn, agent_id, tick, decision, charged, read_outcome):
+def conclude(conn, agent_id, tick, decision, charged, read_outcome, read_delivered=None):
     """Replace a consultation with the founder's final same-session decision.
 
     The first reply is kept privately as 'consultation' (never executed); counts only."""
     changed = conn.execute('''UPDATE society_turns SET private=private
             || jsonb_build_object('consultation',private->'decision','decision',%s::jsonb,
-                                  'phase','ready','same_session_read',%s::jsonb),
+                                  'phase','ready','same_session_read',%s::jsonb)
+            -- A help page read in this session is retained like one delivered at a turn start
+            -- (one marker per turn: an earlier delivery at this turn's start keeps its place).
+            || CASE WHEN %s::jsonb IS NULL OR private ? 'capability_read_delivered' THEN '{}'::jsonb
+                    ELSE jsonb_build_object('capability_read_delivered', %s::jsonb) END,
             charged_microusd=%s
         WHERE agent_id=%s AND tick=%s AND status='claimed' AND private->>'phase'='consulting'
-        RETURNING agent_id''', (Jsonb(decision), Jsonb(read_outcome), charged, agent_id, tick)).fetchone()
+        RETURNING agent_id''', (Jsonb(decision), Jsonb(read_outcome), Jsonb(read_delivered) if read_delivered else None,
+                                Jsonb(read_delivered) if read_delivered else None, charged, agent_id, tick)).fetchone()
     if changed is None:
         raise society.SocietyError('turn_not_claimed')
 

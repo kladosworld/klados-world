@@ -281,9 +281,11 @@ class Worker:
             founder_batch.fall_back(self.conn, agent_id, tick, 'reply_' + error.code, second.charged_microusd)
             return
         delivered = sorted(key for key in results)
+        from arena import capability_retention
         founder_batch.conclude(self.conn, agent_id, tick, final,
                                first.charged_microusd + second.charged_microusd,
-                               {'status': 'delivered', 'reads': delivered})
+                               {'status': 'delivered', 'reads': delivered},
+                               capability_retention.marker(results.get('requested_read')))
 
     def screen(self):
         """Review bounded mandatory/optional queues. Never pauses the society.
