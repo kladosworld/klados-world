@@ -175,7 +175,8 @@ def updates(conn, actor):
     """P1: open invitations and conversations with who, topic, role and new messages.
 
     Participant-only and bounded; message text is a preview. "new_from_them" counts
-    the counterpart's messages after your own latest message in that conversation.
+    the counterpart's messages after your own latest outgoing message in that conversation;
+    there are no read receipts, so it is not an unread count.
     """
     from arena.agent_context import PREVIEW_CHARACTERS
     rows = conn.execute('''SELECT c.id,c.topic,c.status,c.inviter,c.invitee,

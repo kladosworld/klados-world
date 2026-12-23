@@ -102,10 +102,17 @@ class SharedContextTests(DatabaseCase):
             result = capability_reads.bounded(capability_reads.execute(
                 self.conn, 'alder', {'capability': 'world_square', 'body': {'post_id': target}}, RULES, NOW))
             data = result['data']
-            assert data['post']['id'] == target and data['thread_root_id'] == root
-            assert all(item['root_id'] == root for item in data['thread'])
-            ids = [item['id'] for item in data['thread']]
+            # Backward compatible: the same "posts" list of post objects as before.
+            first, rest = data['posts'][0], data['posts'][1:]
+            assert first['id'] == target and data['requested_post_id'] == target and data['thread_root_id'] == root
+            assert not first.get('text_truncated') and {'likes', 'reply_count', 'author', 'text'} <= set(first)
+            assert all(item['root_id'] == root for item in data['posts'])
+            ids = [item['id'] for item in rest]
             assert ids == sorted(ids) and target not in ids
+            assert all(set(first) - {'text_truncated', 'text_characters'} <= set(item) for item in rest)
+        # Without post_id the response is unchanged.
+        plain = capability_reads.execute(self.conn, 'alder', {'capability': 'world_square', 'body': {}}, RULES, NOW)
+        assert set(plain) == {'posts'}
         try:
             capability_reads.execute(self.conn, 'alder', {'capability': 'world_square', 'body': {'post_id': 999999}}, RULES, NOW)
         except society.SocietyError as error:
