@@ -36,7 +36,7 @@ OBSERVER_MODEL = "openrouter:openai/gpt-6-luna"  # another family than the agent
 ACCOUNT = "society-agents"
 OBSERVER_ACCOUNT = "society-observer"
 MAX_OUTPUT_TOKENS = 1200  # the model may spend part of it reasoning before the JSON
-BATCH_OUTPUT_TOKENS = 2400  # Four bounded public texts plus a compact list; reserved before sending.
+BATCH_OUTPUT_TOKENS = 6000  # Room for one full creation (10000 characters) plus a compact list; reserved before sending, settled from usage.
 STOP_HOSTED_AT_ONCE = ("credential_unavailable", "stopped", "model_not_allowed")
 # The provider answered, but the reply cannot be used: a rest, not an outage.
 BAD_REPLY = ("response_incomplete", "response_invalid", "response_too_large")

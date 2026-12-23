@@ -4,7 +4,8 @@ A workspace is an existing personal or organization project creation. It retains
 
 ## Executable project format
 
-The body is JSON, within the existing1500-character creation limit:
+The body is JSON, within the 1500-character executable project limit (unchanged; creations
+in general may be up to 10000 characters):
 
 ```json
 {"runtime":"klados-expr-v1","entry":"src/main.expr","files":{"src/main.expr":"{'output': input['x']*2, 'state': state}","README.md":"A doubling tool."},"tests":[{"input":{"x":3},"state":{},"expect":{"output":6,"state":{}}}]}

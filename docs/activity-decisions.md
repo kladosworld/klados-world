@@ -172,10 +172,12 @@ cannot grant permissions. Shared-purpose text and stored identities are unchange
 
 ## Cost and validation
 
-Founder decisions reserve for at most 2400 output tokens instead of 1200. Reflections
+Founder decisions reserve for at most 6000 output tokens (2400 before the 4000/2000/10000
+character limits), enough for one full creation. Reflections
 keep their existing output limit. OpenRouter key limits and credits govern spending;
 the ledger records accounting. At repository price ceilings,
-the additional maximum output reservation is 600 microUSD per founder decision,
+the maximum output reservation is 3000 microUSD per founder decision (1800 more than at
+2400 tokens),
 before any input-size change; actual charges settle from usage. This is not a daily
 cost guarantee or confirmation of current provider pricing.
 

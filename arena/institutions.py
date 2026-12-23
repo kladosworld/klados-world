@@ -169,7 +169,8 @@ def submit_text(conn, rules, agent, tick, action, object_kind, object_id, text, 
     from arena import society_moderation
     action = decisions.validate_institution(action)
     _active(conn, agent)
-    maximum = 2061 if action['action'] == 'org_found' else 2000
+    # A publication carries its creation title, a newline and the body.
+    maximum = {'org_found': 2061, 'artifact_publish': 60 + 1 + decisions.MAX_CREATION_BODY}.get(action['action'], 2000)
     if not isinstance(text, str) or not 1 <= len(text) <= maximum:
         raise society.SocietyError('institution_text_limit')
     external = conn.execute('SELECT kind FROM society_agents WHERE id=%s', (agent,)).fetchone()['kind'] == 'external'

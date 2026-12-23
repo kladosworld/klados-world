@@ -61,7 +61,7 @@ class OptionalMetadataTests(unittest.TestCase):
 
     def test_public_and_institutional_validation_remain_strict(self):
         for body in [
-            {"action": "post", "text": "x" * 281, "note": []},
+            {"action": "post", "text": "x" * 4001, "note": []},
             {"action": "reply", "post_id": False, "text": "Valid", "reason": []},
             {"action": "commitment_claim", "commitment_id": 1, "evidence_refs": [], "note": []},
             {"action": "trust", "agent_id": "birch", "stance": "trust", "reason": "x" * 281},

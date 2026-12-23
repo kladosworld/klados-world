@@ -121,7 +121,7 @@ def _expected(field, action):
     from arena import capabilities
     contracts = capabilities.field_contracts()
     if field == 'text' and action in ('post', 'reply'):
-        return f'non-empty string, at most {decisions.MAX_POST} characters'
+        return f'non-empty string, at most {decisions.MAX_POST if action == "post" else decisions.MAX_REPLY} characters'
     if field in contracts['id_fields']['names'] or field.endswith('_id'):
         return 'positive integer ID from a read or a previous outcome'
     if field in contracts['agent_fields']['names']:

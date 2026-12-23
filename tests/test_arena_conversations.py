@@ -327,9 +327,9 @@ class ConversationTests(InviteCase):
         self.assertEqual(refused['error'],'conversation_unavailable')
 
     def test_bounds_and_types(self):
-        good={'action':'conversation_message','conversation_id':1,'message':'x'*1200,'kind':'proposal'}
+        good={'action':'conversation_message','conversation_id':1,'message':'x'*4000,'kind':'proposal'}
         self.assertEqual(decisions.validate_institution(good),good)
-        for changed in ({'message':'x'*1201},{'message':42},{'message':'a\x00b'},
+        for changed in ({'message':'x'*4001},{'message':42},{'message':'a\x00b'},
                         {'conversation_id':True},{'conversation_id':2**63},{'kind':'binding'}, {'sender_id':'hazel'}):
             with self.subTest(changed=changed), self.assertRaises(decisions.DecisionError):
                 decisions.validate_institution(dict(good,**changed))
