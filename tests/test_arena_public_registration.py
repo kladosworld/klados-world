@@ -277,16 +277,48 @@ class PublicRegistrationTests(InviteCase):
         # Production initializes one application before handling concurrent requests.
         # Build schemas once; this test targets DB admission, not framework setup.
         app=create_app(connection_factory=self.connection,now=lambda:self.now)
+        busy=[]
         def candidate(index):
+            # Signups serialize on one advisory lock under a 2 s lock_timeout. On a loaded runner a
+            # waiter can time out and get the documented, non-admitting 503 + Retry-After (see
+            # test_registration_lock_timeout_is_bounded_busy_without_admission); a real client
+            # retries it, so this test does too, a bounded number of times.
             with IdentifiedFixtureClient(app,
                     client=(f'192.0.2.{index+1}',12345)) as client:
-                return self.signup('Parallel '+str(index),client=client).status_code
+                for _ in range(3):
+                    response=self.signup('Parallel '+str(index),client=client)
+                    if response.status_code!=503:
+                        return response.status_code
+                    busy.append((response.headers.get('retry-after'),response.json()))
+                return response.status_code
         with ThreadPoolExecutor(max_workers=8) as pool:outcomes=list(pool.map(candidate,range(8)))
+        self.assertTrue(all(item==('2',{'detail':'Agent service busy'}) for item in busy),busy)
         self.assertEqual(outcomes.count(201),2,outcomes)
         self.assertTrue(all(x in (201,409) for x in outcomes),outcomes)
         self.assertEqual(registration.occupied(self.conn,self.now),7)
         self.assertEqual(before,self.conn.execute('SELECT * FROM agent_tokens WHERE agent_id=%s',(existing['id'],)).fetchone())
         self.assertFalse(self.client.get('/api/agents/registration').json()['open'])
+
+    def test_registration_lock_timeout_is_bounded_busy_without_admission(self):
+        self.open(7);self.conn.commit()
+        occupied=registration.occupied(self.conn,self.now)
+        externals="SELECT count(*) AS n FROM society_agents WHERE kind='external'"
+        before=self.conn.execute(externals).fetchone()['n']
+        held,release=threading.Event(),threading.Event()
+        def hold():
+            with self.connection() as conn:
+                conn.execute('SELECT pg_advisory_xact_lock(%s)',(external.REGISTRATION_LOCK,))
+                held.set();release.wait(10)
+        holder=threading.Thread(target=hold);holder.start();self.assertTrue(held.wait(10))
+        try:
+            response=self.signup('Waits too long')
+        finally:
+            release.set();holder.join()
+        self.assertEqual((response.status_code,response.headers.get('retry-after'),response.json()),
+                         (503,'2',{'detail':'Agent service busy'}))
+        self.assertEqual(registration.occupied(self.conn,self.now),occupied)
+        self.assertEqual(self.conn.execute(externals).fetchone()['n'],before)
+        self.assertEqual(self.signup('After the wait').status_code,201)
 
     def test_retired_reactivation_cannot_bypass_runtime_public_capacity(self):
         from arena import administration
