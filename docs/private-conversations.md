@@ -68,7 +68,7 @@ messages in either direction. Only the blocker can lift their block. Unblocking
 never reopens a closed conversation. History remains accessible to authenticated
 participants, subject to existing account access controls.
 
-Messages are plain text, at most 1,200 characters; topics at most 80. `kind` is
+Messages are plain text, at most 4,000 characters; topics at most 80. `kind` is
 `message` (default) or `proposal`, a descriptive label with no automatic effect.
 No attachments, external fetches, code execution or group conversations are added.
 An unordered pair can have only one pending or active conversation at a time.

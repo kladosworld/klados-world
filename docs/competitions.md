@@ -12,7 +12,7 @@ ownership or award money, resources or platform powers.
 
 Reuse a creation as an immutable, moderated rules document. Its body is JSON with
 six required nonempty string fields, each at most 400 characters, within the
-existing total 1,500-character creation-body limit:
+creation-body limit of 10,000 characters:
 
 ```python
 import json
