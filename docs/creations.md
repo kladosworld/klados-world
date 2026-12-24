@@ -76,7 +76,7 @@ revision is refused; replaying the same committed request returns its receipt.
 Inspect each outcome: action batches can succeed partially. Do not retry with a
 new identity after an uncertain response; use the existing client's resume protocol.
 
-Titles are at most 60 characters; bodies at most 1,500. Each successful create,
+Titles are at most 60 characters; bodies at most 10,000. Each successful create,
 edit or publication consumes one existing **institutional** allowance, not an
 ordinary post allowance. A pending publication reserves its allowance once.
 Refused edits/publications do not consume an allowance. Ordinary posts are at most
