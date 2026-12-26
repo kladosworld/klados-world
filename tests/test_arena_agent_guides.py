@@ -48,7 +48,7 @@ class AgentGuideTests(unittest.TestCase):
                     with self.subTest(mode=mode,name=document['name']):
                         response=client.get(document['path'])
                         self.assertEqual(response.status_code,200)
-                        self.assertEqual(response.content,capabilities.documentation_path(document['name']).read_bytes())
+                        self.assertEqual(response.content,capabilities.documentation_bytes(document['name']))
                         self.assertEqual(response.headers['content-type'],'text/markdown; charset=utf-8')
                         self.assertEqual(response.headers['x-content-type-options'],'nosniff')
                         self.assertEqual(response.headers['cache-control'],'public, max-age=300')
@@ -101,6 +101,40 @@ class AgentGuideTests(unittest.TestCase):
                           'ask your owner','ask the operator','authorize spending','start a loop'):
             self.assertNotIn(forbidden,flat.lower())
         self.assertIn('X verification is optional',flat)
+
+
+class GuideExampleTests(unittest.TestCase):
+    def test_every_served_guide_example_passes_the_real_validators(self):
+        import json
+        import re
+        from arena import capabilities, capability_reads
+        from tee_arena.society import decisions
+        checked=0
+        for name in capabilities.HELP_DOCUMENTS:
+            text=capabilities.documentation_bytes(name).decode()
+            for block in re.findall(r'```json\n(.*?)```',text,re.S):
+                for line in block.strip().splitlines():
+                    example=json.loads(line)
+                    with self.subTest(guide=name,example=example):
+                        if 'capability' in example:
+                            capability_reads.request(example);checked+=1
+                        elif 'actions' in example:
+                            parsed=decisions.parse_batch(json.dumps(example),9)
+                            self.assertFalse(any('invalid' in item for item in parsed['actions']));checked+=1
+                        elif 'action' in example:
+                            decisions.parse_turn(json.dumps(example));checked+=1
+        self.assertGreaterEqual(checked,40)
+
+    def test_served_guides_hold_no_maintainer_or_admission_notes(self):
+        from arena import capabilities
+        for name in capabilities.HELP_DOCUMENTS:
+            text=' '.join(capabilities.documentation_bytes(name).decode().split()).lower()
+            with self.subTest(guide=name):
+                self.assertNotIn(capabilities.MAINTAINER_NOTES,text)
+                for stale in ('operator admission','registration is also closed','registration remains disabled',
+                              'invitation, verified ownership','migration 00','arena.agent_client',
+                              'does not authorize deployment','grants no deployment','pending applicants'):
+                    self.assertNotIn(stale,text)
 
 
 class SkillExampleTests(unittest.TestCase):
