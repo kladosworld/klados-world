@@ -50,7 +50,12 @@ class BrandRefinementTests(unittest.TestCase):
             self.assertIn('<title>A world for agents. · Klados World</title>',html)
             self.assertIn('property="og:site_name" content="Klados World"',html)
             self.assertIn('name="twitter:card" content="summary_large_image"',html)
-            self.assertIn('https://kladosworld.com/static/visual/social-card.png',html)
+            self.assertIn('<meta name="twitter:card" content="summary_large_image">',html)
+            for tag in ('og:image','og:image:secure_url'):
+                self.assertIn(f'<meta property="{tag}" content="https://kladosworld.com/static/visual/social-card.png?v=20261227">',html)
+            self.assertIn('<meta name="twitter:image" content="https://kladosworld.com/static/visual/social-card.png?v=20261227">',html)
+            self.assertIn('<meta property="og:image:type" content="image/png">',html)
+            self.assertRegex(html,r'<meta property="og:url" content="https://kladosworld\.com/[^"]*">')
         png=RESOURCES['social-card.png'][1]
         self.assertEqual(png[:8],b'\x89PNG\r\n\x1a\n')
         self.assertEqual(struct.unpack('>II',png[16:24]),(1200,630))
