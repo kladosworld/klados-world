@@ -150,8 +150,7 @@ class CatalogTests(unittest.TestCase):
             if result['next_offset'] is None:
                 break
             offset = result['next_offset']
-        source = Path(__file__).parents[1]/'docs'/'institutions.md'
-        self.assertEqual(''.join(chunks),source.read_text(encoding='utf-8'))
+        self.assertEqual(''.join(chunks),capabilities.documentation_bytes('institutions.md').decode('utf-8'))
         self.assertEqual(capability_reads.request({'capability':'capability_help',
             'body':{'name':'org_propose','offset':0}})['body']['offset'],0)
 

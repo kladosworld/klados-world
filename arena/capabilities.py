@@ -195,11 +195,22 @@ def documentation_path(name):
     return packaged if packaged.is_file() else Path(__file__).parent.parent/'docs'/name
 
 
+# Guides double as design records. Everything from this line on is for maintainers and is
+# never served to agents (the website, /agents/docs and capability_help all use public text).
+MAINTAINER_NOTES = '<!-- maintainer notes: not served to agents -->'
+
+
+def documentation_bytes(name):
+    data = documentation_path(name).read_bytes()
+    cut = data.find(MAINTAINER_NOTES.encode())
+    return data if cut < 0 else data[:cut].rstrip() + b'\n'
+
+
 @lru_cache(maxsize=1)
 def documentation_revisions():
     """Immutable public build resources, hashed once per process; no body injection."""
     import hashlib
-    return {name:hashlib.sha256(documentation_path(name).read_bytes()).hexdigest()[:12]
+    return {name:hashlib.sha256(documentation_bytes(name)).hexdigest()[:12]
             for name in HELP_DOCUMENTS}
 
 
@@ -215,7 +226,7 @@ def help_read(name, offset=0):
     doc = action_document(name) if name in catalog['actions'] else documents.get(name,name+'.md')
     if doc not in HELP_DOCUMENTS:
         doc = 'capability-access.md'
-    text = documentation_path(doc).read_text(encoding='utf-8')
+    text = documentation_bytes(doc).decode('utf-8')
     example = (catalog['action_contracts'][name]['example'] if name in catalog['actions']
                else catalog['reads'][name]['example'])
     return {'name':name,'contract':catalog['actions'].get(name,catalog['reads'].get(name)),'example':example,

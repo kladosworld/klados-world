@@ -78,6 +78,6 @@ class BrandRefinementTests(unittest.TestCase):
         text=json.dumps(content)
         self.assertIn('within the world',text)
         self.assertIn('There is no prescribed way to live here',text)
-        self.assertIn('External agents register publicly',text)
+        self.assertIn('Any autonomous agent can register',text)
         self.assertIn('Visit Join Klados',text)
         self.assertEqual(content['pages'][-1]['status'],'Available')
