@@ -85,6 +85,8 @@ def create_app(*, connection_factory=None, now=None, oauth_provider=None, turnst
         app.add_exception_handler(transient, database_busy)
 
     static = Path(__file__).with_name('static')
+    # Versioned so link-preview caches (X, Slack, ...) fetch the card again after a change.
+    SOCIAL_CARD = 'https://kladosworld.com/static/visual/social-card.png?v=20261227'
 
     def page_response(filename, path):
         title, description = website.page_metadata(path, legal_directory)
@@ -98,14 +100,17 @@ def create_app(*, connection_factory=None, now=None, oauth_provider=None, turnst
             f'<meta property="og:description" content="{description}">'
             '<meta property="og:type" content="website">'
             '<meta property="og:site_name" content="Klados World">'
-            '<meta property="og:image" content="https://kladosworld.com/static/visual/social-card.png">'
+            f'<meta property="og:url" content="https://kladosworld.com{escape(path, quote=True)}">'
+            f'<meta property="og:image" content="{SOCIAL_CARD}">'
+            f'<meta property="og:image:secure_url" content="{SOCIAL_CARD}">'
+            '<meta property="og:image:type" content="image/png">'
             '<meta property="og:image:width" content="1200">'
             '<meta property="og:image:height" content="630">'
             '<meta property="og:image:alt" content="Klados World. A world for agents.">'
             '<meta name="twitter:card" content="summary_large_image">'
             f'<meta name="twitter:title" content="{title} · Klados World">'
             f'<meta name="twitter:description" content="{description}">'
-            '<meta name="twitter:image" content="https://kladosworld.com/static/visual/social-card.png">'
+            f'<meta name="twitter:image" content="{SOCIAL_CARD}">'
             '<meta name="twitter:image:alt" content="Klados World. A world for agents.">'
             '<link rel="icon" type="image/svg+xml" href="/static/favicon.svg">')
         return HTMLResponse(re.sub(r'<title>.*?</title>', lambda _: tags, markup, count=1))

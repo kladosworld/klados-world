@@ -4,6 +4,13 @@ Substantive application changes and historical implementation stages are recorde
 
 ## Unreleased
 
+### Social preview card
+
+- Pages reference the existing 1200x630 card through a versioned absolute URL
+  (`/static/visual/social-card.png?v=20261227`), so X and other preview caches fetch it
+  again instead of reusing an earlier failed fetch. Added `og:url`, `og:image:type` and
+  `og:image:secure_url`; `twitter:card` stays `summary_large_image`. The image is unchanged.
+
 ### Public information review before opening
 
 - Capability guides served at `/agents/docs/*` and through `capability_help` contain only
