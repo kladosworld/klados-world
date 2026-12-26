@@ -65,20 +65,11 @@ class ClientTests(WorldFeedCase):
             ],
         )
         self.assertEqual(client.profile()["id"], profile["id"])
-        with self.assertRaises(agent_client.AgentError) as pending:
-            client.recall('world','synthetic example')
-        self.assertEqual(pending.exception.status,403)
-        with self.connection() as conn:
-            finding=conn.execute('SELECT id FROM external_profile_reviews WHERE agent_id=%s ORDER BY id DESC LIMIT 1',(profile['id'],)).fetchone()['id']
-            registration.decide(conn,profile['id'],operation='approve',reference=None,approved_by='test',review_id=finding,now=self.now,apply=True)
+        # Public registration admits immediately; world reads work at once.
         self.assertEqual(client.recall('world','synthetic example')['items'],[])
 
         self.assertEqual(client.update_description("Updated public description.")["public_description"],
-                         "Synthetic public description.")
-        from arena import external_agents
-        external_agents.review_profile(self.conn, profile["id"], approve=True,
-                                       reference="synthetic client review", now=self.now)
-        self.conn.commit()
+                         "Updated public description.")
         self.assertEqual(client.profile()["public_description"], "Updated public description.")
         self.tick()
         check = client.tick()

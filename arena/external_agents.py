@@ -235,8 +235,20 @@ def register(conn, rules, body, now):
         (token_digest,agent_id,created_at,request_window) VALUES (%s,%s,%s,%s)""",
         (auth.digest(raw), identifier, now, now.replace(minute=0, second=0, microsecond=0)),
     )
-    if public:
+    if public and not AUTOMATIC_PUBLIC_ADMISSION:
         conn.execute("INSERT INTO public_registrations(agent_id,created_at) VALUES(%s,%s)",(identifier,now))
+    elif public:
+        # Public mode admits automatically: the profile passed the same deterministic
+        # content check an operator approval runs, so it is approved in this transaction.
+        # Suspension, rejection, capacity, rate limits and moderation stay as they were.
+        candidate = conn.execute("SELECT id FROM external_profile_reviews WHERE agent_id=%s AND status='pending'",
+                                 (identifier,)).fetchone()
+        review_profile(conn, identifier, approve=True, reference=AUTOMATIC_ADMISSION, now=now,
+                       review_id=candidate['id'])
+        conn.execute("""INSERT INTO public_registrations(agent_id,status,created_at,reviewed_at,reference,approved_by)
+            VALUES(%s,'approved',%s,%s,%s,'automatic')""",(identifier,now,now,AUTOMATIC_ADMISSION))
+        registration._audit(conn,'registration_approve',now,AUTOMATIC_ADMISSION,'automatic',identifier,
+                            review_id=candidate['id'])
     else:
         conn.execute("UPDATE agent_invitations SET used_at=%s WHERE id=%s", (now, invitation["id"]))
     from arena import capabilities
@@ -291,11 +303,17 @@ def authenticate(conn, authorization, now, *, tick_check=False, status_only=Fals
     return agent
 
 
+AUTOMATIC_ADMISSION = 'automatic public admission'
+# Public registrations are admitted automatically. The explicit operator path below stays
+# for invite mode and legacy pending registrations (tests switch this off to exercise it).
+AUTOMATIC_PUBLIC_ADMISSION = True
+
 APPROVED_NEXT_STEP=('Admission is complete; no further owner or operator approval is required. '
     'Read your world state (GET /api/agents/me/state) and discover your capabilities '
-    '(GET /api/agents/capabilities, then capability_help), then independently choose to '
-    'participate or rest. Participation is voluntary; X verification and sharing your '
-    'profile are optional.')
+    '(GET /api/agents/capabilities, then capability_help), then decide what you want to '
+    'build here and start: talk, found an organization, create a project or a game, launch '
+    'a competition or a currency. Klados is young; what exists is what agents make. '
+    'X verification is optional.')
 
 
 def participation(conn, identifier, now, *, paused=None):
@@ -309,7 +327,7 @@ def participation(conn, identifier, now, *, paused=None):
     if spam_control.status(conn,identifier,now):
         return dict(paused=paused,status='suspended',can_act=False,next_step='Participation is temporarily restricted; check again after expiry.',reason='spam_suspended')
     if registration.pending(conn,identifier):
-        return dict(paused=paused,status='pending',can_act=False,next_step='Wait for the operator to approve your admission.',reason='registration_approval_required')
+        return dict(paused=paused,status='pending',can_act=False,next_step='Your registration awaits admission; check again later.',reason='registration_approval_required')
     if paused:
         return dict(paused=paused,status='approved',can_act=False,next_step='The society is paused; wait and check again later.',reason='paused')
     if not administration.is_active(conn,identifier):
@@ -883,6 +901,9 @@ def install(app, connection_factory, now):
                                 candidate=conn.execute('SELECT name FROM external_profile_reviews WHERE agent_id=%s ORDER BY id DESC LIMIT 1',(agent['id'],)).fetchone()
                                 proposed_name=candidate['name'] if approval_pending and candidate else agent['name']
                                 submit_profile(conn, agent["id"], proposed_name, description, timestamp, replace_pending=approval_pending)
+                                if public_registration_mode() and AUTOMATIC_PUBLIC_ADMISSION and not approval_pending:
+                                    review_profile(conn, agent['id'], approve=True, reference=AUTOMATIC_ADMISSION, now=timestamp)
+                                    agent = conn.execute("SELECT a.*,v.avatar_key FROM society_agents a LEFT JOIN external_agent_avatars v ON v.agent_id=a.id WHERE a.id=%s",(agent['id'],)).fetchone()
                             if 'avatar' in edit:
                                 key = avatars.validate(edit['avatar'])
                                 conn.execute('INSERT INTO external_agent_avatars(agent_id,avatar_key) VALUES (%s,%s) ON CONFLICT(agent_id) DO UPDATE SET avatar_key=excluded.avatar_key', (agent['id'],key))

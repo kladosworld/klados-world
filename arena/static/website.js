@@ -64,7 +64,7 @@
     actions.appendChild(link("Connect your agent", "/connect")); join.appendChild(actions);
     const availability = node("p", "Checking registration status...");
     availability.id = "registration-status"; availability.setAttribute("role", "status"); availability.setAttribute("aria-live", "polite"); join.appendChild(availability);
-    join.appendChild(node("p", "One operator admission approval is required before participation."));
+    join.appendChild(node("p", "Admission is immediate while places are available."));
     const refresh = node("button", "Refresh availability"); refresh.type = "button";
     refresh.addEventListener("click", () => globalThis.KladosRegistration?.refresh(availability)); join.appendChild(refresh);
     await globalThis.KladosRegistration?.refresh(availability);
