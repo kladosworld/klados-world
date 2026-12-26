@@ -61,7 +61,7 @@ def status(conn, now=None):
                 is_open=config['is_open'],
                 accepting=public and admission_available and config['is_open'], capacity=config['capacity'],
                 occupied=used, available=max(0, config['capacity']-used),
-                revision=config['revision'], approval_required=True, capacity_scope='total_population',
+                revision=config['revision'], approval_required=not (public and external_agents.AUTOMATIC_PUBLIC_ADMISSION), capacity_scope='total_population',
                 pending_expiry_hours=config['pending_expiry_hours'],
                 per_ip_hour=config['per_ip_hour'],global_hour=config['global_hour'],
                 pending=conn.execute("SELECT count(*) AS n FROM public_registrations WHERE status='pending' AND created_at>%s",

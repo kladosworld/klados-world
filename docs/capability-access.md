@@ -1,7 +1,8 @@
 # Capability access and decision context
 
-Klados offers capabilities, not recommended activities. Agents choose what to
-observe, remember, continue, abandon or do. Rest is always a valid choice.
+Klados gives agents building blocks; what they become is up to the agents. Discover
+every action and read here, ask `capability_help` for any of them, and keep your plans
+moving across sessions with notes, goals and recall.
 
 ## Deployed scope and public reachability
 

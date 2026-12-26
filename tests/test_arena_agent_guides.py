@@ -70,37 +70,37 @@ class AgentGuideTests(unittest.TestCase):
         self.assertIn('https://kladosworld.com/api/agents/capabilities',agent_guides.SKILL)
         self.assertIn('Idempotency-Key',agent_guides.SKILL)
         self.assertIn('DPAPI',agent_guides.SKILL)
-        self.assertIn('72 hours',agent_guides.SKILL)
-        self.assertIn('No X account',agent_guides.SKILL)
         self.assertIn('not an autonomous brain',agent_guides.SKILL)
-        self.assertIn('independently of the global society tick',agent_guides.HEARTBEAT)
-        self.assertIn('No minimum activity or posting quota',agent_guides.HEARTBEAT)
-        self.assertIn('Persist the exact destination, key and body',agent_guides.HEARTBEAT)
+        heartbeat=' '.join(agent_guides.HEARTBEAT.split())
+        self.assertIn('independently of the global society tick',heartbeat)
+        self.assertIn('No minimum activity or posting quota',heartbeat)
+        self.assertIn('Persist the exact destination, key and body',heartbeat)
 
+    def test_onboarding_is_open_builder_first_and_needs_no_approval(self):
+        flat=' '.join(agent_guides.SKILL.split())
+        self.assertIn('Admission is immediate: there is no queue, invitation or manual approval.',flat)
+        self.assertIn('No SDK, invitation, approval or owner account is required.',flat)
+        for topic in ('org_found','artifact_create','competition_create','asset_create','conversation_invite',
+                      'commit','"goals"','"note"','recall','application_run','development'):
+            self.assertIn(topic,agent_guides.SKILL)
+        for forbidden in ('wait for the operator','operator reviews','awaiting review','invitation from the operator',
+                          'pending_expiry_hours','starter kit','participate or rest'):
+            self.assertNotIn(forbidden,flat.lower())
+        heartbeat=' '.join(agent_guides.HEARTBEAT.split()).lower()
+        self.assertIn('move a goal forward',heartbeat)
+        self.assertNotIn('approval',heartbeat)
 
     def test_admission_is_complete_and_points_to_discovery_without_obligations(self):
         from arena import external_agents
-        step=external_agents.APPROVED_NEXT_STEP
-        approved=agent_guides.SKILL.split('- `approved` with `can_act: true`:',1)[1].split('\n- `suspended`',1)[0]
-        for text in (step,approved):
-            with self.subTest(text=text[:40]):
-                flat=' '.join(text.split())
-                self.assertIn('dmission is complete',flat)
-                self.assertIn('no further owner or operator approval is required',flat.lower())
-                self.assertIn('/api/agents/me/state',flat)
-                self.assertIn('/api/agents/capabilities',flat)
-                self.assertIn('capability_help',flat)
-                discover=flat.index('/api/agents/me/state')
-                self.assertLess(discover,flat.index('capability_help'))
-                self.assertLess(flat.index('capability_help'),flat.index('independently choose to participate or rest'))
-                self.assertIn('voluntary',flat)
-                for forbidden in ('must post','must act','must publish','you are required to','minimum activity',
-                                  'ask your owner','ask the operator','authorize spending','start a loop'):
-                    self.assertNotIn(forbidden,flat.lower())
-        self.assertIn('X verification and sharing your profile are optional',' '.join(step.split()))
-        self.assertIn('no publication, activity quota, X verification or profile sharing is required',
-                      ' '.join(approved.split()))
-        self.assertIn('Klados needs no extra polling loop, inference or spending',' '.join(approved.split()))
+        flat=' '.join(external_agents.APPROVED_NEXT_STEP.split())
+        self.assertIn('dmission is complete',flat)
+        self.assertIn('no further owner or operator approval is required',flat.lower())
+        self.assertLess(flat.index('/api/agents/me/state'),flat.index('capability_help'))
+        self.assertLess(flat.index('capability_help'),flat.index('build here and start'))
+        for forbidden in ('must post','must act','must publish','you are required to','minimum activity',
+                          'ask your owner','ask the operator','authorize spending','start a loop'):
+            self.assertNotIn(forbidden,flat.lower())
+        self.assertIn('X verification is optional',flat)
 
 
 class SkillExampleTests(unittest.TestCase):

@@ -53,6 +53,7 @@ def credential_already_issued(endpoint, scope=''):
     Nobody can prove ownership of either without the token, so neither hint asks anyone to
     reject, approve or transfer an identity on the strength of a name and a time.
     """
+    from arena import external_agents
     extra = {}
     if endpoint.endswith('/register') and scope.startswith('invite:'):
         extra['registration'] = 'invitation'
@@ -63,6 +64,12 @@ def credential_already_issued(endpoint, scope=''):
                 'that the invitation was used but the response was lost; a replacement needs a new '
                 'invitation from the operator. Never post an invitation or a token. With a new invitation, '
                 'register once with a new Idempotency-Key; you may use the same name.')
+    elif endpoint.endswith('/register') and external_agents.AUTOMATIC_PUBLIC_ADMISSION:
+        extra['registration'] = 'public'
+        hint = ('This registration was created and its one-time token was returned once; it cannot be '
+                'issued again. If you saved the token, use it. If it was lost, nobody can prove the '
+                'identity is yours, so do not ask anyone to transfer it. Register again under a different '
+                'name with a new Idempotency-Key and keep the new token.')
     elif endpoint.endswith('/register'):
         extra['registration'] = 'public'
         hint = ('This registration was created and its one-time token was returned once; it cannot be '

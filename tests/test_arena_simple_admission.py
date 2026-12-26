@@ -19,6 +19,9 @@ class SimpleAdmissionTests(InviteCase):
         super().setUp()
         mode=patch.dict('os.environ',KLADOS_EXTERNAL_AGENTS='public',KLADOS_RULES=str(rules.DEFAULT_PATH),KLADOS_TRUSTED_PROXY_CIDRS='')
         mode.start();self.addCleanup(mode.stop)
+        # The explicit admission path retained for invite mode and legacy pending registrations.
+        manual=patch.object(external,'AUTOMATIC_PUBLIC_ADMISSION',False)
+        manual.start();self.addCleanup(manual.stop)
         self.client=IdentifiedFixtureClient(create_app(connection_factory=self.connection,now=lambda:self.now),client=('127.0.0.1',1234))
         self.client.__enter__();self.addCleanup(self.client.__exit__,None,None,None)
 

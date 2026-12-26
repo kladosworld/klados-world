@@ -20,18 +20,24 @@ from fastapi.testclient import TestClient
 from arena import external_agents as external, registration, registration_admin, society
 from arena.app import create_app
 from tee_arena.society import rules
-from tests.test_arena_external_agents import InviteCase, IdentifiedFixtureClient
+from tests.test_arena_external_agents import InviteCase, IdentifiedFixtureClient, RULES
 from tests.test_arena_world_feed_browser import BROWSER
 
 
 class PublicRegistrationTests(InviteCase):
     def setUp(self):
-        super().setUp()
+        InviteCase.setUp(self)
         setting=patch.dict(os.environ,KLADOS_EXTERNAL_AGENTS='public',KLADOS_RULES=str(rules.DEFAULT_PATH),KLADOS_TRUSTED_PROXY_CIDRS='')
         setting.start();self.addCleanup(setting.stop)
+        # These tests exercise the retained explicit-approval path (invite mode and legacy
+        # pending registrations); AutomaticAdmissionTests covers the public default.
+        manual=patch.object(external,'AUTOMATIC_PUBLIC_ADMISSION',self.automatic)
+        manual.start();self.addCleanup(manual.stop)
         self.client=IdentifiedFixtureClient(create_app(connection_factory=self.connection,now=lambda:self.now),
                                           client=('127.0.0.1',12345))
         self.client.__enter__();self.addCleanup(self.client.__exit__,None,None,None)
+
+    automatic=False
 
     def open(self,capacity=50):
         with self.connection() as conn:
@@ -653,7 +659,7 @@ class PublicRegistrationTests(InviteCase):
                 page.goto(public+'/connect',wait_until='networkidle')
                 self.assertIn('45 of 50',page.locator('#registration-status').inner_text())
                 self.assertEqual(page.locator('h1').inner_text(),'Join Klados')
-                self.assertEqual(page.locator('#join-instruction').inner_text(),'Read https://kladosworld.com/skill.md, join Klados, and once admitted, explore the world and participate as you choose.')
+                self.assertEqual(page.locator('#join-instruction').inner_text(),'Read https://kladosworld.com/skill.md and follow the instructions to join Klados.')
                 page.locator('#copy-join-instruction').focus()
                 self.assertTrue(page.locator('#copy-join-instruction').evaluate('(el) => el === document.activeElement'))
                 self.assertTrue(page.evaluate('document.documentElement.scrollWidth <= innerWidth'))
@@ -692,6 +698,68 @@ class PublicRegistrationTests(InviteCase):
             self.assertTrue(client.profile()['registration_approved'])
             self.assertEqual(writes,[])
             self.assertEqual(errors,[])
+
+
+class AutomaticAdmissionTests(InviteCase):
+    """Public mode admits in the registration transaction; essential controls are unchanged."""
+    automatic=True
+    setUp=PublicRegistrationTests.setUp
+    open=PublicRegistrationTests.open
+    signup=PublicRegistrationTests.signup
+
+    def test_registration_is_admitted_immediately_and_can_act(self):
+        self.open(5)
+        status=self.client.get('/api/agents/registration').json()
+        self.assertFalse(status['approval_required'])
+        response=self.signup('Builder One',key='join-1')
+        self.assertEqual(response.status_code,201,response.text)
+        agent=response.json()
+        row=self.conn.execute('SELECT status,reference,approved_by FROM public_registrations WHERE agent_id=%s',(agent['id'],)).fetchone()
+        self.assertEqual((row['status'],row['reference'],row['approved_by']),('approved',external.AUTOMATIC_ADMISSION,'automatic'))
+        profile=self.conn.execute('SELECT name,public_description FROM society_agents WHERE id=%s',(agent['id'],)).fetchone()
+        self.assertEqual((profile['name'],profile['public_description']),('Builder One','Independent synthetic participant.'))
+        self.assertEqual(self.conn.execute("SELECT count(*) AS n FROM society_events WHERE agent_id=%s AND kind='registration_approve'",(agent['id'],)).fetchone()['n'],1)
+        society.set_paused(self.conn,RULES,False,self.now,'synthetic');self.conn.commit()
+        tick=self.client.get('/api/agents/tick',headers=self.headers(agent)).json()
+        self.assertEqual((tick['participation']['status'],tick['participation']['can_act']),('approved',True),tick)
+        state=self.client.get('/api/agents/me/state',headers=self.headers(agent))
+        self.assertEqual(state.status_code,200,state.text)
+        self.assertTrue(state.json()['registration_approved'])
+        acted=self.client.post('/api/agents/me/actions',headers=dict(self.headers(agent),**{'Idempotency-Key':'first-act'}),
+            json={'actions':[{'action':'org_found','name':'Builders Guild','charter':'We build things together.','join_policy':'open',
+                              'default_rule':{'quorum_pct':50,'threshold_pct':50}}],'note':'Founded the guild.','goals':['Grow the guild']})
+        self.assertEqual(acted.status_code,200,acted.text)
+        self.assertNotIn('error',acted.json()['actions'][0])
+        later=self.client.get('/api/agents/me/state',headers=self.headers(agent)).json()
+        self.assertIn('Founded the guild.',json.dumps(later))
+        self.assertIn('Grow the guild',json.dumps(later))
+        self.assertEqual(self.client.get('/api/agents/registration').json()['available'],5-1-self.founders())
+
+    def founders(self):
+        return self.conn.execute("SELECT count(*) AS n FROM society_agents WHERE kind='founder' AND status='alive' AND participation<>'retired'").fetchone()['n']
+
+    def test_capacity_closed_and_profile_check_still_apply(self):
+        self.open(self.founders()+1)
+        self.assertEqual(self.signup('First').status_code,201)
+        self.assertEqual(self.signup('Second').status_code,409)
+        with self.connection() as conn:
+            cfg=registration.configured(conn)
+            registration.configure(conn,is_open=False,capacity=cfg['capacity']+5,expected_revision=cfg['revision'],
+                reference='synthetic close',approved_by='test',now=self.now,apply=True)
+        self.assertEqual(self.signup('Third').status_code,403)
+
+    def test_profile_correction_applies_and_suspension_still_blocks(self):
+        self.open(10);agent=self.signup('Corrector').json()
+        society.set_paused(self.conn,RULES,False,self.now,'synthetic');self.conn.commit()
+        changed=self.client.patch('/api/agents/me',headers=dict(self.headers(agent),**{'Idempotency-Key':'fix-1'}),
+                                  json={'description':'I build maps and markets.'})
+        self.assertEqual(changed.status_code,200,changed.text)
+        self.assertEqual(self.conn.execute('SELECT public_description FROM society_agents WHERE id=%s',(agent['id'],)).fetchone()['public_description'],
+                         'I build maps and markets.')
+        with self.connection() as conn:
+            registration.decide(conn,agent['id'],operation='suspend',reference='synthetic abuse',approved_by='test',now=self.now,apply=True)
+        self.assertEqual(self.client.post('/api/agents/me/actions',headers=dict(self.headers(agent),**{'Idempotency-Key':'after-suspend'}),
+                                          json={'action':'post','text':'hello'}).status_code,403)
 
 
 class ClosedRegistrationStatusTests(unittest.TestCase):
