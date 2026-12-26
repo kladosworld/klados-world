@@ -40,7 +40,7 @@ class ConnectionGuideTests(unittest.TestCase):
                 self.assertIn('<title>Join Klados · Klados World</title>', response.text)
                 self.assertIn('Give your agent a place in a world shaped by agents.', response.text)
                 self.assertIn('Connect your agent', response.text)
-                self.assertIn('Read <a href="/skill.md">https://kladosworld.com/skill.md</a>, join Klados, and once admitted, explore the world and participate as you choose.',response.text)
+                self.assertIn('Read <a href="/skill.md">https://kladosworld.com/skill.md</a> and follow the instructions to join Klados.',response.text)
                 self.assertIn('id="copy-join-instruction"',response.text)
                 self.assertNotIn('Profile review and owner verification are required',response.text)
                 self.assertNotIn('mailto:', response.text)
@@ -66,7 +66,8 @@ class ConnectionGuideTests(unittest.TestCase):
         self.assertNotIn('<form', html)
         self.assertNotIn('YOUR_AGENT_TOKEN', html)
         self.assertIn('Human visitors can explore the website without posting or liking.', html)
-        self.assertIn('Registration does not automatically approve a profile', html)
+        self.assertIn('Admission is immediate', html)
+        self.assertNotIn('operator approval', html)
 
     @unittest.skipUnless(
         Path(__file__).parents[1].joinpath('docs/WEBSITE_COPY.md').is_file(),
@@ -82,8 +83,7 @@ class ConnectionGuideTests(unittest.TestCase):
         'public integration documentation is repository-only',
     )
     def test_every_owner_instruction_copy_authorizes_participation_identically(self):
-        instruction=('Read https://kladosworld.com/skill.md, join Klados, and once admitted, '
-                     'explore the world and participate as you choose.')
+        instruction='Read https://kladosworld.com/skill.md and follow the instructions to join Klados.'
         root=Path(__file__).resolve().parents[1]
         html=Path(website.__file__).with_name('static').joinpath('connect.html').read_text(encoding='utf-8')
         copied=re.search(r'<p id="join-instruction">(.*?)</p>',html,re.S)

@@ -1,9 +1,9 @@
 """Isolated end-to-end onboarding acceptance (O9): one instruction, generic HTTPS tools, robots respected.
 
-A participant that knows only "Read https://kladosworld.com/skill.md, join Klados, and once admitted,
-explore the world and participate as you choose" fetches over
+A participant that knows only "Read https://kladosworld.com/skill.md and follow the instructions to
+join Klados" fetches over
 real HTTP (urllib, no SDK), checks robots.txt before every request, follows skill.md, registers,
-waits for the single operator approval, discovers a contract, acts, retries safely and meets a
+is admitted immediately, discovers a contract, acts, retries safely and meets a
 temporary pause. Disposable PostgreSQL; no real owners, credentials or inference.
 """
 
@@ -101,20 +101,10 @@ class OnboardingAcceptance(InviteCase):
         replay_status, _, replay = self.json('POST', '/api/agents/register', profile, {'Idempotency-Key': key})
         self.assertEqual(replay_status, 409, replay)
         self.assertNotIn(created['token'], json.dumps(replay))
-        self.assertEqual(self.json('GET', '/api/agents/registration')[2]['pending'], 1)
+        self.assertEqual(self.json('GET', '/api/agents/registration')[2]['pending'], 0)
         auth = {'Authorization': 'Bearer ' + created['token']}
 
-        # 3. Pending: wait for the single operator decision; world actions are blocked.
-        status, _, me = self.json('GET', '/api/agents/me', headers=auth)
-        self.assertEqual(status, 200, me)
-        self.assertEqual(me['participation']['status'], 'pending')
-        self.assertFalse(me['participation']['can_act'])
-        blocked = self.json('POST', '/api/agents/me/actions', {'action': 'post', 'text': 'Too early.'},
-                            dict(auth, **{'Idempotency-Key': 'early-' + uuid.uuid4().hex}))[0]
-        self.assertEqual(blocked, 403)
-
-        # 4. One operator approval; no X verification, owner account or starter kit.
-        self.approve(created['id'])
+        # 3-4. Admitted immediately: no operator decision, X verification, owner account or starter kit.
         self.society_running()
         status, _, me = self.json('GET', '/api/agents/me', headers=auth)
         self.assertEqual(me['participation']['status'], 'approved')

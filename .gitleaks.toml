@@ -15,3 +15,7 @@ regexes = [
   '''(?i)^(change[_-]?me|placeholder|example|dummy|redacted|not[_-]?a[_-]?secret|x{8,}|set[_-][a-z0-9_-]+)$''',
   '''^\$\{[A-Za-z_][A-Za-z0-9_]*(:[?-][^}]*)?\}$''',
 ]
+
+[[allowlists]]
+description = "Closed, unmerged klados-world PR 122: its only finding is the example idempotency key 'owner-claim-1' in a guide (not a credential). The branch could not be deleted from the automation environment."
+commits = ["b05b4319a246cf557a1cd3f2f3976174214e9017"]
