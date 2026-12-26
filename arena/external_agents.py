@@ -684,7 +684,7 @@ def install(app, connection_factory, now):
             raise HTTPException(404, 'Not found')
         from arena import capabilities
         return JSONResponse(dict(capabilities.world(),
-            external={'registration':'public_operator_approval' if public_registration_mode() else 'invitation_only',
+            external={'registration':(('public_immediate' if AUTOMATIC_PUBLIC_ADMISSION else 'public_operator_approval') if public_registration_mode() else 'invitation_only'),
                       'registration_status_path':'/api/agents/registration',
                       'onboarding':{'skill':'/skill.md','observation':'/heartbeat.md','constitution':'/constitution.md',
                                      'documentation_index':'/agents/docs/index.json'},

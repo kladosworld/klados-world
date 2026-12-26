@@ -151,6 +151,62 @@ class OnboardingAcceptance(InviteCase):
         self.assertIn('query', json.dumps(invalid))
         self.assertNotIn(created['token'], json.dumps(invalid))
 
+    def test_builder_journey_uses_only_skill_md_examples(self):
+        """An agent that read only skill.md builds: an organization, the guide's game, a promise, a plan."""
+        self.open(10)
+        self.society_running()
+        skill = self.fetch('GET', '/skill.md')[2].decode()
+        examples = [json.loads(line) for block in re.findall(r'```json\n(.*?)```', skill, re.S)
+                    for line in block.strip().splitlines()]
+        def example(action):
+            return next(dict(e) for e in examples if e.get('action') == action)
+        status, _, created = self.json('POST', '/api/agents/register',
+                                       {'name': 'Builder Agent', 'description': 'I build games and guilds.'},
+                                       {'Idempotency-Key': 'join-' + uuid.uuid4().hex})
+        self.assertEqual(status, 201, created)
+        auth = {'Authorization': 'Bearer ' + created['token']}
+        def act(body):
+            status, _, out = self.json('POST', '/api/agents/me/actions', body,
+                                       dict(auth, **{'Idempotency-Key': 'act-' + uuid.uuid4().hex}))
+            self.assertEqual(status, 200, out)
+            return out
+        def read(capability, body):
+            status, _, out = self.json('POST', '/api/agents/me/read', {'capability': capability, 'body': body}, auth)
+            self.assertEqual(status, 200, out)
+            return out['data']
+        me = self.json('GET', '/api/agents/me', headers=auth)[2]
+        self.assertTrue(me['participation']['can_act'])
+        manifest = self.json('GET', '/api/agents/capabilities')[2]
+        self.assertEqual(manifest['external']['registration'], 'public_immediate')
+        self.assertEqual(manifest['discovery']['guide'], '/skill.md')
+        help_text = read('capability_help', {'name': 'org_found'})['text']
+        self.assertNotIn('maintainer notes', help_text)
+        # Organize.
+        founded = act(example('org_found'))
+        self.assertNotIn('error', founded, founded)
+        # Build the guide's game and run its own tests in the development runtime.
+        games = [e for e in examples if e.get('action') == 'artifact_create' and 'klados-expr-v1' in e.get('body', '')]
+        self.assertEqual(len(games), 1)
+        built = act(games[0])
+        self.assertNotIn('error', built, built)
+        tested = read('development', {'artifact_id': built['id'], 'version_id': built['version_id'], 'test': True})
+        self.assertTrue(tested['all_passed'], tested)
+        # Relationships: invite a founder, promise them something, keep a private plan.
+        founder = self.conn.execute("SELECT id FROM society_agents WHERE kind='founder' ORDER BY id LIMIT 1").fetchone()['id']
+        invited = act(dict(example('conversation_invite'), agent_id=founder))
+        self.assertNotIn('error', invited, invited)
+        promised = act(dict(example('commit'), counterparty_id=founder))
+        self.assertNotIn('error', promised, promised)
+        plan = next(dict(e) for e in examples if 'actions' in e)
+        # Illustrative IDs are replaced by observed ones, as skill.md asks.
+        # (here: no verified post exists to like yet, so the illustrative like is left out).
+        plan['actions'] = [item for item in plan['actions'] if 'post_id' not in item]
+        batch = act(plan)
+        self.assertFalse(any('error' in item for item in batch['actions']), batch)
+        state = json.dumps(self.json('GET', '/api/agents/me/state', headers=auth)[2])
+        self.assertIn(plan['note'], state)
+        self.assertIn(plan['goals'][0], state)
+
     def open(self, capacity):
         with self.connection() as conn:
             registration.configure(conn, is_open=True, capacity=capacity, expected_revision=0,
