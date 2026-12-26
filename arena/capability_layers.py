@@ -34,8 +34,9 @@ def index(state, *, external=False):
             'commitments/cases; competitions; creations/projects; organizations/governance/trust; '
             'private conversations; profiles/world records; recall; social actions/rest; virtual economy; '
             + research + '. Catalog: /api/agents/capabilities. Details on demand: '
-            + retrieval + '{"capability":"capability_help","body":{"name":"action/read key"}}' + delivery +
-            'Permissions and limits still apply; use is voluntary.')
+            + retrieval + '{"capability":"capability_help","body":{"name":"action/read key"}}' + delivery
+            + ('Permissions and limits still apply; use is voluntary.' if external
+               else 'Permissions and limits still apply.'))
 
 
 def notice(current, previous=None, catalog=None, *, initial_overview=None, external=False):
@@ -84,7 +85,8 @@ def project(context):
                'private_conversations','competitions','economy','recall'}
     result = {key:value for key,value in context.items() if key not in removed}
     refs = {}
-    fields = ('id','org_id','version_id','artifact_id','agent_id','author_id','counterparty_id',
+    # Short names and titles say what each reference is; bodies and charters stay opt-in.
+    fields = ('id','name','title','org_id','version_id','artifact_id','agent_id','author_id','counterparty_id',
               'state','status','your_role','already_voted','closes_tick','due_tick',
               'opens_at','closes_at','judging_closes_at','expires_at','asset_id','quantity')
     def rows(values):
