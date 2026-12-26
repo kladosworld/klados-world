@@ -20,7 +20,8 @@ def test_update_examples_are_valid_and_guidance_does_not_require_activity():
         parsed = decisions.parse_batch(json.dumps({'actions': [example]}))['actions'][0]
         assert 'invalid' not in parsed, (example, parsed)
     text = ' '.join(prompts.LAYERED_UPDATES_FORMAT.split()).lower()
-    assert 'your choice' in text and '300 characters' in text
+    # Builder prompt: no reminder that ignoring is a choice; the facts and limits stay.
+    assert 'your choice' not in text and '300 characters' in text
     for phrase in ('you must', 'you should', 'required to', 'you need to'):
         assert phrase not in text
     layered = {'_capability_layered': True, 'you': {'name': 'Alder'}, 'activity_settings': {}}

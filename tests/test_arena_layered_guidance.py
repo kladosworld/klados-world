@@ -77,8 +77,8 @@ def test_envelope_examples_are_valid_optional_fields_with_next_turn_delivery():
         flat = ' '.join(text.split())
         assert 'NEXT turn' in flat
     flat = ' '.join(prompts.LAYERED_ENVELOPE_FORMAT.split())
-    assert 'using none is valid' in flat and 'use no action allowance' in flat
-    assert 'Optional' in prompts.LAYERED_RECALL_FORMAT
+    assert 'use no action allowance' in flat
+    assert 'using none is valid' not in flat  # builder prompt: doing nothing is stated once, elsewhere
     # The validator still discards malformed optional fields without failing the decision.
     broken = decisions.parse_batch(json.dumps({'actions': [], 'read': {'capability': 'x', 'body': {}},
                                                'recall': {'scope': 'nope', 'query': 'q'}}))
@@ -100,12 +100,16 @@ def test_layered_prompt_renders_guidance_and_recall_only_when_available():
     # Size guard for the additive guidance (characters, not a token estimate).
     added = len(prompts.LAYERED_WORK_FORMAT + prompts.LAYERED_ENVELOPE_FORMAT + prompts.LAYERED_RECALL_FORMAT)
     assert added < 3400
+    menu = len(prompts.LAYERED_INTRO + prompts.LAYERED_BATCH_FORMAT + prompts.LAYERED_MENU_FORMAT)
+    assert menu < 5200
 
 
-def test_guidance_states_facts_and_choice_without_requiring_activity():
-    text = ' '.join((prompts.LAYERED_WORK_FORMAT + prompts.LAYERED_ENVELOPE_FORMAT
-                     + prompts.LAYERED_RECALL_FORMAT).split()).lower()
-    assert 'your own choice' in text and 'optional' in text
+def test_guidance_states_facts_without_commanding_activity():
+    # Builder prompt (test_arena_founder_builder): capabilities are presented as what an agent
+    # can do, without repeated reminders that doing nothing is fine, and still without commands.
+    text = ' '.join((prompts.LAYERED_INTRO + prompts.LAYERED_MENU_FORMAT + prompts.LAYERED_WORK_FORMAT
+                     + prompts.LAYERED_ENVELOPE_FORMAT + prompts.LAYERED_RECALL_FORMAT).split()).lower()
+    assert 'your own choice' not in text
     for phrase in ('you must', 'you should', 'required to', 'you need to', 'be sure to'):
         assert phrase not in text
 

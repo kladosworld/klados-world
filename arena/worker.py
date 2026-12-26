@@ -31,7 +31,7 @@ from tee_arena.society import decisions, observer, prompts, shared_purpose, rule
 
 ROOT = Path(__file__).resolve().parent.parent
 MODELS_PATH = ROOT / "config" / "society-models.json"
-AGENT_MODEL = "openrouter:anthropic/claude-haiku-5.5"
+AGENT_MODEL = "openrouter:anthropic/claude-sonnet-5.6"
 OBSERVER_MODEL = "openrouter:openai/gpt-6-luna"  # another family than the agents
 ACCOUNT = "society-agents"
 OBSERVER_ACCOUNT = "society-observer"

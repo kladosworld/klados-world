@@ -375,15 +375,36 @@ def finish_turn(conn, agent_id, tick_number, action, *, failed=False):
                  ("failed" if failed else "done", action, agent_id, tick_number))
 
 
+# Something addressed to the founder arrived after its latest turn started: a pending
+# invitation to it, a private message from someone else in its open conversation, or a
+# published reply to one of its posts. It moves the founder's single turn of the current
+# tick forward to now; it never adds a turn, so the number of paid calls is unchanged.
+WAITING_FOR_FOUNDER = """EXISTS (SELECT 1 FROM society_turns last
+            WHERE last.agent_id = a.id
+              AND last.tick = (SELECT max(tick) FROM society_turns WHERE agent_id = a.id)
+              AND (EXISTS (SELECT 1 FROM society_conversations c
+                           WHERE c.invitee = a.id AND c.status = 'pending' AND c.created_at > last.created_at)
+                   OR EXISTS (SELECT 1 FROM society_private_messages m
+                              JOIN society_conversations c ON c.id = m.conversation_id
+                              WHERE (c.inviter = a.id OR c.invitee = a.id) AND c.status = 'active'
+                                AND m.sender_id <> a.id AND m.created_at > last.created_at)
+                   OR EXISTS (SELECT 1 FROM society_posts r JOIN society_posts p ON p.id = r.reply_to
+                              WHERE p.author_id = a.id AND r.author_id <> a.id AND r.status = 'published'
+                                AND r.created_at > last.created_at)))"""
+
+
 def due_turns(conn, now):
-    """Founders whose turn minute has come in the current tick and who have not acted yet."""
+    """Founders who have not acted in the current tick and whose turn minute has come, or
+    for whom something is waiting (WAITING_FOR_FOUNDER), which brings the turn forward."""
     state = clock(conn)
     if state["paused"] or state["tick"] == 0:
         return []
     from arena import administration
     return [row["id"] for row in conn.execute("""
         SELECT a.id FROM society_agents a
-        WHERE a.kind = 'founder' AND a.status = 'alive' AND a.participation IN ('active','dormant') AND a.turn_minute <= %s AND %s > COALESCE((SELECT started_tick FROM society_eras ORDER BY id DESC LIMIT 1), 0)
+        WHERE a.kind = 'founder' AND a.status = 'alive' AND a.participation IN ('active','dormant')
+          AND (a.turn_minute <= %s OR """ + WAITING_FOR_FOUNDER + """)
+          AND %s > COALESCE((SELECT started_tick FROM society_eras ORDER BY id DESC LIMIT 1), 0)
           AND NOT EXISTS (SELECT 1 FROM society_turns t WHERE t.agent_id = a.id AND t.tick = %s)
         ORDER BY a.turn_minute, a.id""", (_utc(now).minute, state["tick"], state["tick"]))
         if administration.is_active(conn, row['id'])]

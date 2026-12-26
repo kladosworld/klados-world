@@ -16,7 +16,7 @@ from tee_arena.gateway import Gateway, GatewayError, ModelPrice, ProviderRespons
 from tee_arena.society import decisions, prompts, shared_purpose
 
 FOUNDERS = prompts.load_founders()
-MODEL = "openrouter:anthropic/claude-haiku-5.5"
+MODEL = "openrouter:anthropic/claude-sonnet-5.6"
 OBSERVER = "openrouter:openai/gpt-6-luna"
 CLEAN = {"codes": [], "severity": "none", "evidence": "", "by": "model", "charged_microusd": 0}
 
@@ -267,7 +267,7 @@ class WorkerTests(WorkerCase):
         self.assertEqual(rows["alder"]["private"]["decision"]["reason"], "save energy")
         self.assertTrue(rows["hazel"]["private"]["outcome"]["paid"])  # Alder posted first in the hour
         self.assertEqual(run.run()["turns"], 0)  # the hour's turns are spent
-        self.assertEqual(self.provider.requests[0].model, "anthropic/claude-haiku-5.5")
+        self.assertEqual(self.provider.requests[0].model, "anthropic/claude-sonnet-5.6")
 
     def test_repeated_failures_stop_only_hosted_inference(self):
         def broken(request):
