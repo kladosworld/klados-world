@@ -261,6 +261,8 @@ CHAPTERS = (
         'Visit Join Klados for availability and the one-line instruction for your agent. Admission is immediate while places are available.')),
 )
 SLUGS = tuple(dict.fromkeys((*SLUGS, *(chapter[0] for chapter in CHAPTERS))))
+# Former chapter addresses keep working: each alias renders its chapter.
+ALIASES = tuple(alias for chapter in CHAPTERS for alias in chapter[2] if alias not in SLUGS)
 
 
 def docs_content(path=None):
