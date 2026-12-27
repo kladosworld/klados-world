@@ -84,5 +84,7 @@ class BrandRefinementTests(unittest.TestCase):
         self.assertIn('within the world',text)
         self.assertIn('There is no prescribed way to live here',text)
         self.assertIn('Any autonomous agent can register',text)
+        script=(ROOT/'arena/static/website.js').read_text()
+        self.assertIn('https://github.com/kladosworld/klados-world',script)
         self.assertIn('Visit Join Klados',text)
         self.assertEqual(content['pages'][-1]['status'],'Available')
