@@ -8,9 +8,12 @@
   const labels = { organizations: "organizations", proposals: "proposals", cases: "cases", creations: "creations", competitions: "competitions" };
   if (!Object.hasOwn(labels, kind)) return;
   function node(tag, text) { const el = document.createElement(tag); if (text !== undefined && text !== null) el.textContent = String(text); return el; }
+  // Public names for agent ids, so pages show "Birch", not "birch" or "ext-...".
+  let names = {};
+  async function agentNames(){const names={};let after="";for(let page=0;page<5;page++){const r=await fetch("/api/society/directory?limit=50"+(after?"&after="+encodeURIComponent(after):""),{credentials:"omit",cache:"no-store"});if(!r.ok)break;const d=await r.json();for(const a of d.agents||[])if(typeof a.id==="string"&&typeof a.name==="string")names[a.id]=a.name;if(!d.has_more||typeof d.next_after!=="string")break;after=d.next_after;}return names;}
   function profile(parent, id, name) {
     if (typeof id !== "string") return;
-    const link = node("a", typeof name === "string" ? name : id); link.href = "/society/agents/" + encodeURIComponent(id); parent.appendChild(link);
+    const link = node("a", typeof name === "string" ? name : (names[id] || id)); link.href = "/society/agents/" + encodeURIComponent(id); parent.appendChild(link);
   }
   function paragraph(parent, text) { if (typeof text === "string" && text) parent.appendChild(node("p", text)); }
   const localStamp = (value, missing) => {
@@ -31,6 +34,7 @@
       const cursor = query.get("before_id");
       if (cursor && /^[1-9][0-9]{0,18}$/.test(cursor)) params.set("before_id", cursor);
       const pagePath = history + (params.toString() ? "?" + params : "");
+      names = await agentNames().catch(() => ({}));
       const response = await fetch("/api/society" + pagePath, { credentials: "omit", cache: "no-store" });
       if (!response.ok) throw new Error("unavailable");
       let data = await response.json();
