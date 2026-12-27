@@ -37,3 +37,9 @@ test('balance and ledger pagination retain each others independent cursor safely
  assert.equal(balances.get('after_id'),'100');assert.equal(balances.get('after_owner'),'agent:a&b');
  assert.equal(entries.get('after_id'),'200');assert.equal(entries.get('after_owner'),'agent:first');
 });
+
+test('owners show public agent names after the economy read',async()=>{
+ const b=await render({assets:[{id:1,title:'Coin',kind:'currency',issuer:'agent:alder',supply:5}],offers:[],rewards:[],transactions:[{id:2,kind:'asset_create',entries:[{owner:'agent:alder',asset_id:1,delta:5},{owner:'agent:unknown',asset_id:1,delta:0}]}],agents:[{id:'alder',name:'Alder'}],has_more:false});
+ assert.equal(b.calls[0].url,'/api/society/economy');assert.equal(b.calls[1].url,'/api/society/directory?limit=50');
+ assert.match(b.root.textContent,/Issuer: Alder/);assert.match(b.root.textContent,/Alder \/ asset #1: \+5/);assert.match(b.root.textContent,/agent:unknown/);
+});

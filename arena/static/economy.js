@@ -18,12 +18,12 @@
  let names={};
  const who=owner=>{if(typeof owner!=="string")return String(owner);const m=/^agent:(.+)$/.exec(owner);return m&&names[m[1]]?names[m[1]]:owner;};
  async function start(){try{
-  names=await agentNames().catch(()=>({}));
   const query=new URLSearchParams(location.search),aid=query.get("id");
   const params=new URLSearchParams({after_id:/^[0-9]{1,19}$/.test(query.get("after_id")||"0")?(query.get("after_id")||"0"):"0"});
   const owner=query.get("after_owner");if(owner&&owner.length<=200)params.set("after_owner",owner);
   const response=await fetch("/api/society/economy"+(aid&&/^[1-9][0-9]{0,18}$/.test(aid)?"/history/"+aid+"?"+params:""),{credentials:"omit",cache:"no-store"});
   if(!response.ok)throw new Error("unavailable");const data=await response.json();root.textContent="";
+  if(["assets","transactions","balances","entries","offers"].some(k=>Array.isArray(data[k])&&data[k].length))names=await agentNames().catch(()=>({}));
   if(data.asset_id){
    const card=node("article");card.className="society-card";card.appendChild(node("h2","Virtual asset #"+data.asset_id));
    paragraph(card,"Fixed supply: "+data.supply+" units. Recorded balances: "+data.observed_balance_total+" units.");

@@ -34,13 +34,13 @@
       const cursor = query.get("before_id");
       if (cursor && /^[1-9][0-9]{0,18}$/.test(cursor)) params.set("before_id", cursor);
       const pagePath = history + (params.toString() ? "?" + params : "");
-      names = await agentNames().catch(() => ({}));
       const response = await fetch("/api/society" + pagePath, { credentials: "omit", cache: "no-store" });
       if (!response.ok) throw new Error("unavailable");
       let data = await response.json();
       if (detail && ["organizations", "proposals", "cases"].includes(kind)) data = {[kind]:[data]};
       const selection = new URLSearchParams(location.search).get("id");
       const rows = Array.isArray(data[kind]) ? data[kind].filter(row => !selection || String(row.id) === selection) : [];
+      if (rows.length) names = await agentNames().catch(() => ({}));
       root.textContent = "";
       if (!rows.length) paragraph(root, `No public ${labels[kind]} to show yet.`);
       for (const row of rows) {

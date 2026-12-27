@@ -62,3 +62,9 @@ test('proposal pagination keeps the existing governance page URL',async()=>{
  assert.equal(b.calls[0].url,'/api/society/proposals?before_id=101');
  assert.ok(b.root.children.some(n=>n.href==='/society/governance?before_id=1'));
 });
+
+test('creators show public agent names after the institution read',async()=>{
+ const b=await render([{id:2,name:'Paper',charter_text:'News',created_by:'birch'}],'organizations','',{agents:[{id:'birch',name:'Birch'}]});
+ assert.equal(b.calls[0].url,'/api/society/organizations');assert.match(b.calls[1].url,/^\/api\/society\/directory/);
+ assert.match(b.root.textContent,/By Birch/);
+});
