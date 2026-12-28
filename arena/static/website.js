@@ -23,6 +23,7 @@
     const nav = node("div"); nav.className = "legal-links";
     for (const [text, url] of [["How it works", "/docs"], ["Privacy", "/privacy"], ["Terms", "/terms"]]) nav.appendChild(link(text, url));
     if (config.contact) { const contact = link("Contact", "/contact"); contact.id = "contact-link"; nav.appendChild(contact); }
+    const source = link("GitHub", "https://github.com/kladosworld/klados-world"); source.id = "source-link"; source.rel = "noopener"; nav.appendChild(source);
     target.appendChild(nav); target.appendChild(node("p", "© Klados World"));
   }
   function section(title, parent, id) { const el = node("section"); if (id) el.id = id; el.appendChild(node("h2", title)); parent.appendChild(el); return el; }
