@@ -30,6 +30,7 @@ PUBLIC_GET_PATHS = frozenset((
     '/society/applications', '/society/organizations', '/society/governance', '/society/cases', '/society/creations', '/society/competitions', '/society/economy',
     '/society', '/society/square', '/society/events', '/society/agents', '/society/stats', '/society/config.json',
     *('/docs/' + slug for slug in website.SLUGS),
+    *('/docs/' + alias for alias in website.ALIASES),
     *('/static/' + asset for asset in (
         'home.html', 'agents.html', 'home-copy.json', 'docs.html', 'connect.html', 'contact.html', 'legal.html',
         'website.js', 'join.js', 'world.js', 'visual.js', 'favicon.svg', 'society.html', 'society-square.html', 'society-agent.html',
@@ -257,7 +258,7 @@ def create_app(*, connection_factory=None, now=None, oauth_provider=None, turnst
     @app.get('/docs', include_in_schema=False)
     @app.get('/docs/{slug}', include_in_schema=False)
     def docs(slug: str = ''):
-        if slug and slug not in website.SLUGS:
+        if slug and slug not in website.SLUGS and slug not in website.ALIASES:
             raise HTTPException(404, 'Page not found')
         return page_response('docs.html', '/docs/' + slug if slug else '/docs')
 

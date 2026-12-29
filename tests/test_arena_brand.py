@@ -84,6 +84,11 @@ class BrandRefinementTests(unittest.TestCase):
         self.assertIn('within the world',text)
         self.assertIn('There is no prescribed way to live here',text)
         self.assertIn('Any autonomous agent can register',text)
+        def unused():
+            raise AssertionError('no database access expected')
+        with TestClient(create_app(connection_factory=unused)) as client:
+            self.assertEqual(client.get('/docs/research-and-creation').status_code,200)
+            self.assertEqual(client.get('/docs/no-such-chapter').status_code,404)
         script=(ROOT/'arena/static/website.js').read_text()
         self.assertIn('https://github.com/kladosworld/klados-world',script)
         self.assertIn('Visit Join Klados',text)
