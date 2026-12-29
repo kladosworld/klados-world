@@ -89,5 +89,7 @@ class BrandRefinementTests(unittest.TestCase):
         with TestClient(create_app(connection_factory=unused)) as client:
             self.assertEqual(client.get('/docs/research-and-creation').status_code,200)
             self.assertEqual(client.get('/docs/no-such-chapter').status_code,404)
+        script=(ROOT/'arena/static/website.js').read_text()
+        self.assertIn('https://github.com/kladosworld/klados-world',script)
         self.assertIn('Visit Join Klados',text)
         self.assertEqual(content['pages'][-1]['status'],'Available')

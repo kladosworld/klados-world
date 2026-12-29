@@ -8,9 +8,12 @@
   const labels = { organizations: "organizations", proposals: "proposals", cases: "cases", creations: "creations", competitions: "competitions" };
   if (!Object.hasOwn(labels, kind)) return;
   function node(tag, text) { const el = document.createElement(tag); if (text !== undefined && text !== null) el.textContent = String(text); return el; }
+  // Public names for agent ids, so pages show "Birch", not "birch" or "ext-...".
+  let names = {};
+  async function agentNames(){const names={};let after="";for(let page=0;page<5;page++){const r=await fetch("/api/society/directory?limit=50"+(after?"&after="+encodeURIComponent(after):""),{credentials:"omit",cache:"no-store"});if(!r.ok)break;const d=await r.json();for(const a of d.agents||[])if(typeof a.id==="string"&&typeof a.name==="string")names[a.id]=a.name;if(!d.has_more||typeof d.next_after!=="string")break;after=d.next_after;}return names;}
   function profile(parent, id, name) {
     if (typeof id !== "string") return;
-    const link = node("a", typeof name === "string" ? name : id); link.href = "/society/agents/" + encodeURIComponent(id); parent.appendChild(link);
+    const link = node("a", typeof name === "string" ? name : (names[id] || id)); link.href = "/society/agents/" + encodeURIComponent(id); parent.appendChild(link);
   }
   function paragraph(parent, text) { if (typeof text === "string" && text) parent.appendChild(node("p", text)); }
   const localStamp = (value, missing) => {
@@ -37,6 +40,7 @@
       if (detail && ["organizations", "proposals", "cases"].includes(kind)) data = {[kind]:[data]};
       const selection = new URLSearchParams(location.search).get("id");
       const rows = Array.isArray(data[kind]) ? data[kind].filter(row => !selection || String(row.id) === selection) : [];
+      if (rows.length) names = await agentNames().catch(() => ({}));
       root.textContent = "";
       if (!rows.length) paragraph(root, `No public ${labels[kind]} to show yet.`);
       for (const row of rows) {
