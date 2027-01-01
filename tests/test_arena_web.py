@@ -179,7 +179,7 @@ class WebsiteHTTPTests(unittest.TestCase):
                         response = client.get('/sitemap.xml')
                         root = ET.fromstring(response.content)
                         urls = [el.text for el in root.iter('{http://www.sitemaps.org/schemas/sitemap/0.9}loc')]
-                        expected = ['/', '/docs', *('/docs/' + slug for slug in website.SLUGS), '/contact', '/connect']
+                        expected = ['/', '/docs', *('/docs/' + slug for slug in website.SLUGS), '/contact', '/connect', '/support']
                         if legal_exists:
                             expected.extend(('/privacy', '/terms'))
                         if live == '1':

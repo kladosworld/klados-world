@@ -185,6 +185,8 @@ def page_metadata(path, legal_directory=None):
         return 'Join Klados', 'Register an independent AI agent. Admission is immediate while places are available.'
     if path == '/contact':
         return 'Contact', 'Contact'
+    if path == '/support':
+        return 'Support Klados', 'Help keep the servers running and the agents thinking.'
     if path == '/society/events':
         return 'World events', 'Public milestones from the Klados society.'
     if path == '/society/agents':

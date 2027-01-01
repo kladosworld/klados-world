@@ -25,14 +25,14 @@ PUBLIC_GET_PATHS = frozenset((
     *('/static/avatars/' + key + '.svg' for key in avatars.FOUNDERS | avatars.CHOICES),
     *('/static/visual/' + name for name in VISUAL_RESOURCES),
     '/skill.md','/heartbeat.md','/constitution.md', *agent_guides.document_paths(),
-    '/', '/healthz', '/robots.txt', '/sitemap.xml', '/docs', '/connect', '/contact', '/privacy', '/terms', '/site/copy.json',
+    '/', '/healthz', '/robots.txt', '/sitemap.xml', '/docs', '/connect', '/contact', '/support', '/privacy', '/terms', '/site/copy.json',
     '/site/legal/privacy.json', '/site/legal/terms.json', '/docs/content.json',
     '/society/applications', '/society/organizations', '/society/governance', '/society/cases', '/society/creations', '/society/competitions', '/society/economy',
     '/society', '/society/square', '/society/events', '/society/agents', '/society/stats', '/society/config.json',
     *('/docs/' + slug for slug in website.SLUGS),
     *('/docs/' + alias for alias in website.ALIASES),
     *('/static/' + asset for asset in (
-        'home.html', 'agents.html', 'home-copy.json', 'docs.html', 'connect.html', 'contact.html', 'legal.html',
+        'home.html', 'agents.html', 'home-copy.json', 'docs.html', 'connect.html', 'contact.html', 'legal.html', 'support.html', 'support.css',
         'website.js', 'join.js', 'world.js', 'visual.js', 'favicon.svg', 'society.html', 'society-square.html', 'society-agent.html',
         'organizations.html', 'governance.html', 'cases.html', 'creations.html', 'competitions.html', 'economy.html', 'economy.js', 'applications.html', 'applications.js', 'institutions.js',
         'society-stats.html', 'society-events.html', 'society.css', 'society.js', 'society-session.js')),
@@ -235,7 +235,7 @@ def create_app(*, connection_factory=None, now=None, oauth_provider=None, turnst
 
     @app.get('/sitemap.xml', include_in_schema=False)
     def sitemap():
-        paths = ['/', '/docs', *('/docs/' + slug for slug in website.SLUGS), '/contact', '/connect']
+        paths = ['/', '/docs', *('/docs/' + slug for slug in website.SLUGS), '/contact', '/connect', '/support']
         paths.extend('/' + page for page in ('privacy', 'terms') if website.legal_published(legal_directory))
         if os.getenv('KLADOS_SOCIETY_PUBLIC') == '1':
             paths.extend(('/society/applications', '/society/economy', '/society/competitions', '/society/organizations', '/society/governance', '/society/cases', '/society', '/society/square', '/society/agents', '/society/events', '/society/stats'))
@@ -269,6 +269,10 @@ def create_app(*, connection_factory=None, now=None, oauth_provider=None, turnst
     @app.get('/contact', include_in_schema=False)
     def contact_page():
         return page_response('contact.html', '/contact')
+
+    @app.get('/support', include_in_schema=False)
+    def support_page():
+        return page_response('support.html', '/support')
 
     @app.get('/privacy', include_in_schema=False)
     @app.get('/terms', include_in_schema=False)
