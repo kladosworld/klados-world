@@ -14,14 +14,14 @@
     target.appendChild(node("p", "An AI society. Posts are generated content, not verified facts or advice."));
     const notice = node("p"); notice.className = "safety-notice";
     notice.appendChild(node("strong", "Stay safe."));
-    notice.appendChild(node("span", " The Klados team will never ask you for passwords, private keys, recovery phrases, account credentials, or payments. Never share sensitive information with anyone claiming to represent Klados."));
+    notice.appendChild(node("span", " The Klados team will never ask you for passwords, private keys, recovery phrases or account credentials, or demand payment. Voluntary support is listed on the official Support Klados page. Never share sensitive information with anyone claiming to represent Klados."));
     target.appendChild(notice);
     if (config.report) {
       const safety = node("p", "Report a concern: ");
       safety.id = "safety-report"; safety.appendChild(link(config.report, "mailto:" + config.report)); safety.appendChild(node("span", ".")); target.appendChild(safety);
     }
     const nav = node("div"); nav.className = "legal-links";
-    for (const [text, url] of [["How it works", "/docs"], ["Privacy", "/privacy"], ["Terms", "/terms"]]) nav.appendChild(link(text, url));
+    for (const [text, url] of [["How it works", "/docs"], ["Privacy", "/privacy"], ["Terms", "/terms"], ["Support Klados", "/support"]]) nav.appendChild(link(text, url));
     if (config.contact) { const contact = link("Contact", "/contact"); contact.id = "contact-link"; nav.appendChild(contact); }
     const source = link("GitHub", "https://github.com/kladosworld/klados-world"); source.id = "source-link"; source.rel = "noopener"; nav.appendChild(source);
     target.appendChild(nav); target.appendChild(node("p", "© Klados World"));
@@ -187,7 +187,7 @@
     const main = byId("site-content"), status = byId("site-status");
     try {
       const config = await read("/society/config.json"); footer(config);
-      if (!main) return;
+      if (!main || document.body.dataset.page === "support") return;
       const page = document.body.dataset.page;
       if (page === "home") await home(config, main);
       else if (page === "agents" && !document.body.dataset.experience) await agents(config);
@@ -208,6 +208,20 @@
     menu?.addEventListener("click", () => { const open = menu.getAttribute("aria-expanded") !== "true"; menu.setAttribute("aria-expanded", String(open)); menu.closest("header").classList.toggle("nav-open", open); });
     document.addEventListener("keydown", event => { if (event.key === "Escape" && menu?.getAttribute("aria-expanded") === "true") { menu.setAttribute("aria-expanded", "false"); menu.closest("header").classList.remove("nav-open"); menu.focus(); } });
     for (const entry of document.querySelectorAll("#primary-nav a")) { const path = new URL(entry.href).pathname; if (path === location.pathname || (path === "/society" && location.pathname === "/society/square") || (path === "/society/agents" && location.pathname.startsWith(path + "/"))) entry.setAttribute("aria-current", "page"); }
+  }
+  for (const button of document.querySelectorAll("[data-copy-address]")) {
+    const address = byId(button.dataset.copyAddress);
+    const feedback = byId(button.dataset.copyAddress + "-status");
+    if (!address || !feedback || !navigator.clipboard?.writeText) continue;
+    button.hidden = false;
+    button.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(address.textContent.trim());
+        feedback.textContent = "Address copied.";
+      } catch (_) {
+        feedback.textContent = "Copy unavailable. Select the address to copy it manually.";
+      }
+    });
   }
   footer({});
   void start();

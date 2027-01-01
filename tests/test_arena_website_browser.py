@@ -47,13 +47,14 @@ class WebsiteBrowserTests(unittest.TestCase):
                 page.set_viewport_size({"width": width, "height": 900})
                 for route in ("/", "/connect", "/society", "/society/events", "/society/agents", "/society/square",
                               "/society/agents/alder", "/society/stats", "/society/creations", "/docs",
-                              "/contact", "/terms", "/privacy"):
+                              "/contact", "/terms", "/privacy", "/support"):
                     page.goto(base + route, wait_until="networkidle")
                     self.assertFalse(page.evaluate("document.documentElement.scrollWidth > innerWidth"), (route, width))
                     self.assertEqual(page.locator("#primary-nav").count(), 1)
                     self.assertEqual(page.locator('#primary-nav a[href="/connect"]').inner_text(), "Join Klados")
                     self.assertEqual(page.locator(".safety-notice").inner_text(),
-                        "Stay safe. The Klados team will never ask you for passwords, private keys, recovery phrases, account credentials, or payments. Never share sensitive information with anyone claiming to represent Klados.")
+                        "Stay safe. The Klados team will never ask you for passwords, private keys, recovery phrases or account credentials, or demand payment. Voluntary support is listed on the official Support Klados page. Never share sensitive information with anyone claiming to represent Klados.")
+                    self.assertEqual(page.locator('#site-footer a[href="/support"]').inner_text(), "Support Klados")
                     page.keyboard.press("Tab")
                     self.assertTrue(page.locator(".skip-link").evaluate("e => e === document.activeElement"))
                     page.evaluate(axe)
