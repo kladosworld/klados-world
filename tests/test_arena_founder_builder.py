@@ -112,6 +112,15 @@ def test_founders_use_the_registered_sonnet_model():
     assert worker.OBSERVER_MODEL in registry and worker.OBSERVER_MODEL.split('/')[0] != worker.AGENT_MODEL.split('/')[0]
 
 
+def test_temporary_founder_models_are_registered_priced_and_end_on_2027_01_31():
+    from datetime import datetime, timezone
+    registry = json.loads(worker.MODELS_PATH.read_text(encoding='utf-8'))
+    assert worker.TEMPORARY_FOUNDER_MODELS == {'alder': 'openrouter:anthropic/claude-haiku-5.5',
+                                               'birch': 'openrouter:anthropic/claude-haiku-5.5'}
+    assert registry['openrouter:anthropic/claude-haiku-5.5'] == {'input_usd_per_mtok': '0.10', 'output_usd_per_mtok': '0.50'}
+    assert worker.TEMPORARY_FOUNDER_MODELS_UNTIL == datetime(2027, 1, 31, tzinfo=timezone.utc)
+
+
 @pytest.fixture
 def case():
     fixture = fixtures.CapabilityAccessTests('runTest')

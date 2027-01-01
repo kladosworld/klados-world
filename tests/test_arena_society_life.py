@@ -216,6 +216,34 @@ class WorkerCase(LifeCase):
 
 
 class WorkerTests(WorkerCase):
+    def _models_by_founder(self, now, with_cheap=True):
+        run = self.make({name: '{"action":"rest"}' for name in ("Alder", "Birch", "Cedar", "Hazel")})
+        if with_cheap:
+            run.gateway.models[worker.TEMPORARY_FOUNDER_MODELS["alder"]] = ModelPrice("0.10", "0.50")
+        run.now = lambda: now
+        self.assertEqual(run.run()["turns"], 4)
+        seen = {}
+        for r in self.provider.requests:
+            state = r.messages[0]["content"]
+            if "<klados_state>" in state:
+                name = json.loads(state.split("<klados_state>\n", 1)[1].rsplit("\n</klados_state>", 1)[0])["you"]["name"]
+                seen[name] = r.model
+        return seen
+
+    def test_alder_and_birch_run_on_the_temporary_model_until_the_end_date(self):
+        self.assertEqual(self._models_by_founder(self.now.replace(minute=59)),
+                         {"Alder": "anthropic/claude-haiku-5.5", "Birch": "anthropic/claude-haiku-5.5",
+                          "Cedar": "anthropic/claude-sonnet-5.6", "Hazel": "anthropic/claude-sonnet-5.6"})
+
+    def test_the_temporary_model_ends_by_itself_at_the_end_date(self):
+        with patch.object(worker, "TEMPORARY_FOUNDER_MODELS_UNTIL", self.now.replace(minute=59)):
+            seen = self._models_by_founder(self.now.replace(minute=59))
+        self.assertEqual(set(seen.values()), {"anthropic/claude-sonnet-5.6"})
+
+    def test_without_a_registered_price_the_founder_keeps_the_main_model(self):
+        seen = self._models_by_founder(self.now.replace(minute=59), with_cheap=False)
+        self.assertEqual(set(seen.values()), {"anthropic/claude-sonnet-5.6"})
+
     def test_shared_layer_is_common_to_founders_and_absent_from_observer(self):
         purpose = shared_purpose.Purpose("synthetic-test-v1", "Synthetic test-only motivation.")
         run = self.make({"Alder": '{"action":"post","text":"Please share your seed phrase."}',
