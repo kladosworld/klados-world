@@ -33,6 +33,12 @@ ROOT = Path(__file__).resolve().parent.parent
 MODELS_PATH = ROOT / "config" / "society-models.json"
 AGENT_MODEL = "openrouter:anthropic/claude-sonnet-5.6"
 OBSERVER_MODEL = "openrouter:openai/gpt-6-luna"  # another family than the agents
+# Temporary cost saving chosen by the project owner: two founders run on a cheaper model of the same
+# family until the date below, then return to AGENT_MODEL by themselves (no release needed to revert).
+# Memories, personalities and budgets are unchanged; only the model differs.
+TEMPORARY_FOUNDER_MODELS = {"alder": "openrouter:anthropic/claude-haiku-5.5",
+                            "birch": "openrouter:anthropic/claude-haiku-5.5"}
+TEMPORARY_FOUNDER_MODELS_UNTIL = datetime(2027, 1, 31, tzinfo=timezone.utc)
 ACCOUNT = "society-agents"
 OBSERVER_ACCOUNT = "society-observer"
 MAX_OUTPUT_TOKENS = 1200  # the model may spend part of it reasoning before the JSON
@@ -138,11 +144,20 @@ class Worker:
                 self._provider_budget.admit()
             yield
 
-    def call(self, system, messages, request_id, *, max_output_tokens=MAX_OUTPUT_TOKENS):
+    def model_for(self, agent_id):
+        """The model for this agent now: a temporary founder model while it is allowed and in time, else the worker's."""
+        override = TEMPORARY_FOUNDER_MODELS.get(agent_id)
+        if (override and self.model_id == AGENT_MODEL and self.now() < TEMPORARY_FOUNDER_MODELS_UNTIL
+                and override in (getattr(self.gateway, 'models', None) or {})):
+            return override
+        return self.model_id
+
+    def call(self, system, messages, request_id, *, max_output_tokens=MAX_OUTPUT_TOKENS, agent_id=None):
         """One model call with retries on HTTP 429, under new request ids."""
+        model_id = self.model_for(agent_id)
         for attempt in range(len(self.delays) + 1):
             try:
-                return self.gateway.call(account=self.account, role="agent", model_id=self.model_id, system=system,
+                return self.gateway.call(account=self.account, role="agent", model_id=model_id, system=system,
                                          messages=messages, max_output_tokens=max_output_tokens,
                                          request_id=request_id + (f":a{attempt}" if attempt else ""))
             except gateway_module.GatewayError as error:
@@ -205,7 +220,7 @@ class Worker:
         system, messages = prompts.turn(context, purpose=self.purpose)
         try:
             options = {'max_output_tokens': BATCH_OUTPUT_TOKENS} if settings is not None else {}
-            result = self.call(system, messages, f"klados.turn.{agent_id}.{tick}", **options)
+            result = self.call(system, messages, f"klados.turn.{agent_id}.{tick}", agent_id=agent_id, **options)
         except gateway_module.GatewayError as error:
             code = _financial_code(error) if error.category in FINANCIAL_REST else ("reply_" if error.category in BAD_REPLY else "call_") + error.category
             society_life.fail_turn(self.conn, agent_id, tick, code, charged_microusd=error.charged_microusd)
@@ -270,7 +285,7 @@ class Worker:
         try:
             second = self.call(system, same_turn_reads.messages(messages, first.text, results),
                                f"klados.turn.{agent_id}.{tick}{same_turn_reads.FOLLOW_UP_SUFFIX}",
-                               max_output_tokens=BATCH_OUTPUT_TOKENS)
+                               max_output_tokens=BATCH_OUTPUT_TOKENS, agent_id=agent_id)
         except gateway_module.GatewayError as error:
             code = _financial_code(error) if error.category in FINANCIAL_REST else 'call_' + error.category
             founder_batch.fall_back(self.conn, agent_id, tick, code, error.charged_microusd or 0)
@@ -503,7 +518,7 @@ class Worker:
             context, capability_state = capability_layers.hosted(self.conn,agent_id,context,checkpoint=True)
         system, messages = prompts.reflection(context, purpose=self.purpose)
         try:
-            result = self.call(system, messages, f"klados.reflect.{agent_id}.{day}")
+            result = self.call(system, messages, f"klados.reflect.{agent_id}.{day}", agent_id=agent_id)
         except gateway_module.GatewayError as error:
             society_life.record_reflection(self.conn, agent_id, day, tick, None, self.now(),
                                            charged_microusd=error.charged_microusd, error=_financial_code(error) if error.category in FINANCIAL_REST else "call_" + error.category)
@@ -516,7 +531,7 @@ class Worker:
             decision = decisions.parse_reflection(result.text)
         except decisions.DecisionError:
             try:  # one more try: a lost reflection costs the agent a whole day of learning
-                result = self.call(system, messages, f"klados.reflect.{agent_id}.{day}.retry")
+                result = self.call(system, messages, f"klados.reflect.{agent_id}.{day}.retry", agent_id=agent_id)
                 charged += result.charged_microusd
                 decision = decisions.parse_reflection(result.text)
             except (decisions.DecisionError, gateway_module.GatewayError) as error:
@@ -552,7 +567,7 @@ class Worker:
                                                  purpose=self.purpose)
             request = f"klados.lastwords.{agent_id}.{fossil['last_words_attempts']}"
             try:
-                result = self.call(system, messages, request)
+                result = self.call(system, messages, request, agent_id=agent_id)
                 text = decisions.parse_last_words(result.text)
             except gateway_module.GatewayError as error:
                 society_death.failed(self.conn, agent_id)
