@@ -203,7 +203,40 @@ test("approved safety notice remains available even without configuration", asyn
   const b = browser("connect", "/connect", {}); await tick();
   const footer = b.byId("site-footer").textContent;
   assert.match(footer, /Stay safe\./);
-  assert.match(footer, /The Klados team will never ask you for passwords, private keys, recovery phrases, account credentials, or payments\. Never share sensitive information with anyone claiming to represent Klados\./);
+  assert.match(footer, /The Klados team will never ask you for passwords, private keys, recovery phrases or account credentials, or demand payment\./);
+  assert.match(footer, /Voluntary support is listed on the official Support Klados page\./);
+  assert.match(footer, /Never share sensitive information with anyone claiming to represent Klados\./);
+  assert.ok(all(b.byId("site-footer")).some(n => n.href === "/support" && n.textContent === "Support Klados"));
   assert.doesNotMatch(footer, /Requests for money.*break the rules/);
   assert.ok(b.calls.every(c => !c.url.startsWith("/api/agents/")));
+});
+
+
+test("support clipboard is scoped to the support page and preserves manual copying", async () => {
+  const values = { "solana-address": "example-solana", "evm-address": "example-evm" };
+  for (const behavior of ["success", "denied", "unavailable"]) {
+    const elements = new Map(), copied = [];
+    const byId = id => { if (!elements.has(id)) elements.set(id, node("div")); return elements.get(id); };
+    const buttons = Object.entries(values).map(([id, value]) => {
+      byId(id).textContent = value;
+      return { hidden: true, dataset: { copyAddress: id }, addEventListener(_event, fn) { this.click = fn; } };
+    });
+    const navigator = behavior === "unavailable" ? {} : { clipboard: {
+      async writeText(value) { if (behavior === "denied") throw Error("denied"); copied.push(value); }
+    } };
+    vm.runInNewContext(source, {
+      document: { body: { dataset: { page: "support" } }, createElement: node, getElementById: byId,
+        querySelectorAll: selector => selector === "[data-copy-address]" ? buttons : [] },
+      navigator, fetch: async () => ({ ok: true, json: async () => ({}) })
+    });
+    await tick();
+    for (const button of buttons) {
+      assert.equal(button.hidden, behavior === "unavailable");
+      if (button.hidden) continue;
+      await button.click();
+      assert.equal(byId(button.dataset.copyAddress + "-status").textContent,
+        behavior === "denied" ? "Copy unavailable. Select the address to copy it manually." : "Address copied.");
+    }
+    if (behavior === "success") assert.deepEqual(copied, Object.values(values));
+  }
 });

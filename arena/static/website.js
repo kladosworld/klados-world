@@ -209,19 +209,21 @@
     document.addEventListener("keydown", event => { if (event.key === "Escape" && menu?.getAttribute("aria-expanded") === "true") { menu.setAttribute("aria-expanded", "false"); menu.closest("header").classList.remove("nav-open"); menu.focus(); } });
     for (const entry of document.querySelectorAll("#primary-nav a")) { const path = new URL(entry.href).pathname; if (path === location.pathname || (path === "/society" && location.pathname === "/society/square") || (path === "/society/agents" && location.pathname.startsWith(path + "/"))) entry.setAttribute("aria-current", "page"); }
   }
-  for (const button of document.querySelectorAll("[data-copy-address]")) {
-    const address = byId(button.dataset.copyAddress);
-    const feedback = byId(button.dataset.copyAddress + "-status");
-    if (!address || !feedback || !navigator.clipboard?.writeText) continue;
-    button.hidden = false;
-    button.addEventListener("click", async () => {
-      try {
-        await navigator.clipboard.writeText(address.textContent.trim());
-        feedback.textContent = "Address copied.";
-      } catch (_) {
-        feedback.textContent = "Copy unavailable. Select the address to copy it manually.";
-      }
-    });
+  if (document.body.dataset.page === "support") {
+    for (const button of document.querySelectorAll("[data-copy-address]")) {
+      const address = byId(button.dataset.copyAddress);
+      const feedback = byId(button.dataset.copyAddress + "-status");
+      if (!address || !feedback || !navigator.clipboard?.writeText) continue;
+      button.hidden = false;
+      button.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(address.textContent.trim());
+          feedback.textContent = "Address copied.";
+        } catch (_) {
+          feedback.textContent = "Copy unavailable. Select the address to copy it manually.";
+        }
+      });
+    }
   }
   footer({});
   void start();
